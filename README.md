@@ -34,6 +34,8 @@ PixelPlayer LV keeps the player FOSS-oriented and removes integrations that are 
 
 Cloud playback is limited to self-hosted sources: Navidrome/Subsonic and Jellyfin.
 
+The LV stands for Liver's Version. This is NOT the original Pixel Player OSS. That will be owned by @PixelPlayerHQ and never by me.
+
 ## Features
 
 | Area | Highlights |
