@@ -9,15 +9,20 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot1.jpeg" alt="PixelPlayer LV home screen" width="205"/>
-  <img src="assets/screenshot2.jpeg" alt="PixelPlayer LV now playing screen" width="205"/>
-  <img src="assets/screenshot3.jpeg" alt="PixelPlayer LV library screen" width="205"/>
-  <img src="assets/screenshot4.jpeg" alt="PixelPlayer LV lyrics screen" width="205"/>
+  <img src="assets/screenshot_home.png" alt="PixelPlayer LV home screen" width="220"/>
+  <img src="assets/screenshot_now_playing_video.png" alt="PixelPlayer LV now playing synced music video screen" width="220"/>
+  <img src="assets/screenshot_now_playing_song.png" alt="PixelPlayer LV now playing cover art screen" width="220"/>
+</p>
+
+<p align="center">
+  <img src="assets/screenshot_library.png" alt="PixelPlayer LV library screen" width="220"/>
+  <img src="assets/screenshot_lyrics.png" alt="PixelPlayer LV synced lyrics screen" width="220"/>
+  <img src="assets/screenshot_about.png" alt="PixelPlayer LV about screen" width="220"/>
 </p>
 
 ## What It Is
 
-PixelPlayerOSSLV is an Android music player maintained by [@livrweb](https://github.com/livrweb). It focuses on local playback, self-hosted music libraries, expressive Material 3 UI, and user-controlled online lookups.
+PixelPlayer LV is an Android music player maintained by [@livrweb](https://github.com/livrweb). It focuses on local playback, self-hosted music libraries, expressive Material 3 UI, and user-controlled online lookups.
 
 The app works offline by default. Optional online services are disabled until you enable them in setup or settings.
 
@@ -25,7 +30,7 @@ Package name: `liver.pixelplayeross`
 
 ## Why This Exists
 
-PixelPlayerOSSLV keeps the player FOSS-oriented and removes integrations that are not part of that direction.
+PixelPlayer LV keeps the player FOSS-oriented and removes integrations that are not part of that direction.
 
 Cloud playback is limited to self-hosted sources: Navidrome/Subsonic and Jellyfin.
 
@@ -34,17 +39,17 @@ Cloud playback is limited to self-hosted sources: Navidrome/Subsonic and Jellyfi
 | Area | Highlights |
 | --- | --- |
 | Playback | Media3 playback engine, FFmpeg support, gapless playback, crossfade, custom transitions, queue controls, shuffle, repeat, sleep timer, external file playback |
+| Music Video & Artwork | Synced full-frame Music Video mode with Song/Video toggle and metadata-fitted rounded framing, animated GIF cover art with Animated/Static toggle, local artwork, album-art palette extraction, optional Deezer artist image lookup |
 | Library | Local scanning for MP3, FLAC, AAC, OGG, WAV, M4A, albums, artists, genres, folders, favorites, playlists, stats, metadata editing |
 | Self-hosted | Navidrome/Subsonic and Jellyfin login, sync, streaming, artwork, and app-private offline downloads |
-| Lyrics | Embedded lyrics, local `.lrc` files, lyrics import/editing, optional LRCLIB lookup |
-| Artwork | Local artwork, album-art palette extraction, optional Deezer artist image lookup |
+| Lyrics | Embedded lyrics, local `.lrc` files, synced lyrics view, lyrics import/editing, optional LRCLIB lookup |
 | Metadata | On-demand MusicBrainz matching for recording, release, and artist identifiers |
-| UI | Jetpack Compose, Material 3, dynamic color, light/dark themes, Glance widgets, animated player surfaces |
+| UI | Jetpack Compose, Material 3, dynamic color, light/dark themes, Glance widgets, animated player surfaces, Material 3 app icon export |
 | Backup | Preferences, playlists, favorites, lyrics, stats, and app state backup/restore |
 
 ## Online Services
 
-PixelPlayerOSSLV separates offline playback from network lookups.
+PixelPlayer LV separates offline playback from network lookups.
 
 | Service | Purpose | Default |
 | --- | --- | --- |
