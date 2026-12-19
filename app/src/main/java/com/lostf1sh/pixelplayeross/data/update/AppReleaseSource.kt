@@ -66,16 +66,16 @@ class AppReleaseSource @Inject constructor(
     }
 
     companion object {
-        private const val PROJECT_URL = "https://github.com/PixelPlayerHQ/PixelPlayerOSS"
+        private const val PROJECT_URL = "https://github.com/livrweb/PixelPlayerOSSLV"
 
         /** Release applicationId; debug builds add a suffix but should still see real releases. */
-        internal const val PUBLISHED_PACKAGE = "com.lostf1sh.pixelplayeross"
+        internal const val PUBLISHED_PACKAGE = "liver.pixelplayeross"
         private const val FDROID_API = "https://f-droid.org/api/v1/packages"
         private const val FDROID_REPO = "https://f-droid.org/repo"
         private const val GITHUB_API_PREFIX = "https://api.github.com/"
         private const val MAX_GITHUB_RELEASE_PAGES = 5
         private const val GITHUB_RELEASES_API =
-            "https://api.github.com/repos/PixelPlayerHQ/PixelPlayerOSS/releases?per_page=100"
+            "https://api.github.com/repos/livrweb/PixelPlayerOSSLV/releases?per_page=100"
 
         private val LINK_NEXT_REGEX = Regex("""<([^>]+)>;\s*rel="next"""")
 
