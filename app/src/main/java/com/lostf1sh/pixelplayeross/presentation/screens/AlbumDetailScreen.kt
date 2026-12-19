@@ -769,13 +769,14 @@ private fun AlbumHeaderBackdrop(
             onState = onHeaderArtworkState,
             modifier = Modifier.fillMaxSize()
         )
-        if (animatedEntry != null) {
-            val mediaUri = remember(animatedEntry.filePath) {
-                Uri.fromFile(File(animatedEntry.filePath))
+        val gifPath = animatedEntry?.filePath
+        if (animatedEntry != null && gifPath != null) {
+            val mediaUri = remember(gifPath) {
+                Uri.fromFile(File(gifPath))
             }
             AnimatedAlbumArtMediaLayer(
                 mediaUri = mediaUri,
-                mediaType = animatedEntry.mediaType,
+                mediaType = com.lostf1sh.pixelplayeross.utils.AnimatedArtMediaType.GIF,
                 shouldPlay = animatedEntry.isAnimated && expandedContentAlpha > 0.1f,
                 alpha = expandedContentAlpha,
                 modifier = Modifier.fillMaxSize(),
@@ -786,7 +787,7 @@ private fun AlbumHeaderBackdrop(
                 .fillMaxSize()
                 .background(headerOverlayBrush)
         )
-        if (animatedEntry != null && expandedContentAlpha > 0.35f) {
+        if (animatedEntry != null && gifPath != null && expandedContentAlpha > 0.35f) {
             AlbumArtMediaModeBadge(
                 isAnimated = animatedEntry.isAnimated,
                 modifier = Modifier

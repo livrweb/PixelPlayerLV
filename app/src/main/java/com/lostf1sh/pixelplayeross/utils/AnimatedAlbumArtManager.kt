@@ -26,7 +26,7 @@ import timber.log.Timber
 private const val ANIMATED_ART_DIRECTORY = "animated_album_art"
 private const val ANIMATED_ART_INDEX_FILE = "index.json"
 private const val MAX_POSTER_DIMENSION_PX = 1024
-private const val MAX_ANIMATED_ART_BYTES = 64L * 1024L * 1024L // 64 MB safety cap
+private const val MAX_ANIMATED_ART_BYTES = 256L * 1024L * 1024L // 256 MB safety cap for full music videos
 
 enum class AnimatedArtMediaType(val wireValue: String) {
     GIF("gif"),
@@ -38,14 +38,88 @@ enum class AnimatedArtMediaType(val wireValue: String) {
     }
 }
 
+/**
+ * Holds independent GIF cover art and synced Music Video attachments for a song.
+ * A song can have static image art, a looping square GIF cover, a synced full-frame Music Video,
+ * or both a cover (static image / GIF) and a synced Music Video at the same time.
+ */
 data class AnimatedAlbumArtEntry(
     val songId: String,
     val albumId: Long,
-    val filePath: String,
-    val mediaType: AnimatedArtMediaType,
+    val filePath: String? = null,
     val isAnimated: Boolean = true,
+    val videoFilePath: String? = null,
+    val isVideoMode: Boolean = true,
     val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val hasGif: Boolean get() = !filePath.isNullOrBlank()
+    val hasVideo: Boolean get() = !videoFilePath.isNullOrBlank()
+}
+
+/**
+ * Display dimensions and aspect ratio read from a music video's container metadata.
+ */
+data class VideoMetadata(
+    val width: Int,
+    val height: Int,
+    val rotationDegrees: Int = 0,
+    val pixelWidthHeightRatio: Float = 1f,
+) {
+    val displayWidth: Float
+        get() {
+            val rawW = if (rotationDegrees % 180 != 0) height else width
+            return rawW * pixelWidthHeightRatio.coerceAtLeast(0.1f)
+        }
+
+    val displayHeight: Float
+        get() = (if (rotationDegrees % 180 != 0) width else height).toFloat()
+
+    val aspectRatio: Float
+        get() = if (displayWidth > 0f && displayHeight > 0f) {
+            (displayWidth / displayHeight).coerceIn(0.45f, 3.0f)
+        } else {
+            16f / 9f
+        }
+}
+
+data class OptimalVideoBox(
+    val width: Float,
+    val height: Float,
 )
+
+/**
+ * Computes the largest container dimensions inside [availableWidth] x [availableHeight] that
+ * match [videoAspectRatio] exactly so the MV fills its rounded frame edge-to-edge without black
+ * letterbox bars or cropped edges.
+ */
+fun calculateOptimalVideoBox(
+    availableWidth: Float,
+    availableHeight: Float,
+    videoAspectRatio: Float,
+): OptimalVideoBox {
+    if (availableWidth <= 0f || availableHeight <= 0f) {
+        return OptimalVideoBox(0f, 0f)
+    }
+    val safeRatio = if (videoAspectRatio.isFinite() && videoAspectRatio > 0f) {
+        videoAspectRatio.coerceIn(0.45f, 3.0f)
+    } else {
+        16f / 9f
+    }
+    val containerRatio = availableWidth / availableHeight
+    return if (safeRatio >= containerRatio) {
+        // Video is wider than (or equal to) available box: fill 100% width.
+        OptimalVideoBox(
+            width = availableWidth,
+            height = (availableWidth / safeRatio).coerceAtMost(availableHeight),
+        )
+    } else {
+        // Video is taller than available box (e.g. 9:16 vertical MV): fill 100% height.
+        OptimalVideoBox(
+            width = (availableHeight * safeRatio).coerceAtMost(availableWidth),
+            height = availableHeight,
+        )
+    }
+}
 
 /**
  * Determines whether a picked or referenced media item is an animated GIF or video.
@@ -76,7 +150,7 @@ fun detectAnimatedArtMediaType(
 }
 
 /**
- * Picks a safe file extension for storing an animated album art asset locally.
+ * Picks a safe file extension for storing an animated album art or video asset locally.
  */
 fun extensionForAnimatedArt(
     mediaType: AnimatedArtMediaType,
@@ -107,11 +181,7 @@ fun extensionForAnimatedArt(
 }
 
 /**
- * Manages persistent Video/GIF album art assets and per-song Animated/Static display toggles.
- *
- * Audio file metadata formats (ID3v2, FLAC, MP4) only reliably embed static images, so animated
- * album art is stored in app-private storage (`filesDir/animated_album_art/`) while a poster
- * frame is still embedded as static cover art for notifications, widgets, and color extraction.
+ * Manages persistent GIF cover art and synced Music Video assets per song.
  */
 object AnimatedAlbumArtManager {
     private val lock = Any()
@@ -134,15 +204,31 @@ object AnimatedAlbumArtManager {
 
     fun getForSong(songId: String): AnimatedAlbumArtEntry? {
         val entry = _entries.value[songId] ?: return null
-        return entry.takeIf { File(it.filePath).isFile }
+        return sanitizeExistingFiles(entry)
     }
 
     fun getForAlbum(albumId: Long): AnimatedAlbumArtEntry? {
         if (albumId <= 0L) return null
         return _entries.value.values
             .asSequence()
-            .filter { it.albumId == albumId && File(it.filePath).isFile }
+            .filter { it.albumId == albumId }
+            .mapNotNull(::sanitizeExistingFiles)
+            .filter { it.hasGif }
             .maxByOrNull { it.updatedAt }
+    }
+
+    internal fun sanitizeExistingFiles(
+        entry: AnimatedAlbumArtEntry,
+        fileExists: (String) -> Boolean = { File(it).isFile },
+    ): AnimatedAlbumArtEntry? {
+        val validGif = entry.filePath?.takeIf(fileExists)
+        val validVideo = entry.videoFilePath?.takeIf(fileExists)
+        if (validGif == null && validVideo == null) return null
+        return if (validGif == entry.filePath && validVideo == entry.videoFilePath) {
+            entry
+        } else {
+            entry.copy(filePath = validGif, videoFilePath = validVideo)
+        }
     }
 
     /**
@@ -155,8 +241,39 @@ object AnimatedAlbumArtManager {
     }
 
     /**
-     * Extracts a static poster [Bitmap] (first frame) for a GIF or video so static previews,
-     * widgets, lockscreen notifications, and dynamic Material 3 theming continue to work.
+     * Reads video width, height, and rotation metadata from [uri] via [MediaMetadataRetriever]
+     * so the player can size the video frame cleanly before the first video frame renders.
+     */
+    suspend fun readVideoMetadata(
+        context: Context,
+        uri: Uri,
+    ): VideoMetadata? = withContext(Dispatchers.IO) {
+        runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                    retriever.setDataSource(uri.path)
+                } else {
+                    retriever.setDataSource(context, uri)
+                }
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull() ?: return@runCatching null
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull() ?: return@runCatching null
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0
+                if (width <= 0 || height <= 0) return@runCatching null
+                VideoMetadata(width = width, height = height, rotationDegrees = rotation)
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.onFailure { error ->
+            Timber.w(error, "Failed to read video metadata for %s", uri)
+        }.getOrNull()
+    }
+
+    /**
+     * Extracts a static poster [Bitmap] (first frame) for a GIF or video.
      */
     suspend fun extractPosterBitmap(
         context: Context,
@@ -210,33 +327,49 @@ object AnimatedAlbumArtManager {
     }
 
     /**
-     * Persists a picked Video/GIF from [sourceUri] for a single song.
+     * Persists a picked GIF cover art from [sourceUri] for a single song without affecting any attached video.
      */
-    suspend fun saveAnimatedArtFromUri(
+    suspend fun saveGifArtFromUri(
         context: Context,
         songId: String,
         albumId: Long,
         sourceUri: Uri,
-        mediaType: AnimatedArtMediaType,
         isAnimated: Boolean = true,
-    ): Result<AnimatedAlbumArtEntry> = saveAnimatedArtForSongs(
+    ): Result<AnimatedAlbumArtEntry> = saveMediaForSongs(
         context = context,
         targets = listOf(songId to albumId),
         sourceUri = sourceUri,
-        mediaType = mediaType,
-        isAnimated = isAnimated,
+        mediaType = AnimatedArtMediaType.GIF,
+        enabled = isAnimated,
     ).map { it.first() }
 
     /**
-     * Persists a single copied Video/GIF file and links it to all [targets] (songId to albumId).
-     * Shared files are reference-counted on removal so deleting one song never breaks siblings.
+     * Persists a picked synced Music Video from [sourceUri] for a single song without affecting cover art.
      */
-    suspend fun saveAnimatedArtForSongs(
+    suspend fun saveVideoForSong(
+        context: Context,
+        songId: String,
+        albumId: Long,
+        sourceUri: Uri,
+        isVideoMode: Boolean = true,
+    ): Result<AnimatedAlbumArtEntry> = saveMediaForSongs(
+        context = context,
+        targets = listOf(songId to albumId),
+        sourceUri = sourceUri,
+        mediaType = AnimatedArtMediaType.VIDEO,
+        enabled = isVideoMode,
+    ).map { it.first() }
+
+    /**
+     * Persists a single copied GIF or Video file and links it to all [targets] (songId to albumId)
+     * while preserving the other media slot (GIF vs Video) on each song.
+     */
+    suspend fun saveMediaForSongs(
         context: Context,
         targets: List<Pair<String, Long>>,
         sourceUri: Uri,
         mediaType: AnimatedArtMediaType,
-        isAnimated: Boolean = true,
+        enabled: Boolean = true,
     ): Result<List<AnimatedAlbumArtEntry>> = withContext(Dispatchers.IO) {
         runCatching {
             require(targets.isNotEmpty()) { "At least one song target is required" }
@@ -245,8 +378,9 @@ object AnimatedAlbumArtManager {
             val mimeType = runCatching { context.contentResolver.getType(sourceUri) }.getOrNull()
             val displayName = queryDisplayName(context, sourceUri)
             val ext = extensionForAnimatedArt(mediaType, mimeType, displayName ?: sourceUri.toString())
+            val prefix = if (mediaType == AnimatedArtMediaType.VIDEO) "video" else "gif"
             val token = UUID.randomUUID().toString().replace("-", "").take(12)
-            val destFile = File(dir, "art_${System.currentTimeMillis()}_$token.$ext")
+            val destFile = File(dir, "${prefix}_${System.currentTimeMillis()}_$token.$ext")
             val tempFile = File(dir, "${destFile.name}.tmp")
 
             try {
@@ -261,7 +395,7 @@ object AnimatedAlbumArtManager {
                             if (read <= 0) break
                             totalBytes += read
                             if (totalBytes > MAX_ANIMATED_ART_BYTES) {
-                                throw IOException("Selected media exceeds 64 MB limit")
+                                throw IOException("Selected media exceeds 256 MB limit")
                             }
                             output.write(buffer, 0, read)
                         }
@@ -281,26 +415,41 @@ object AnimatedAlbumArtManager {
             }
 
             val now = System.currentTimeMillis()
-            val newEntries = targets.map { (songId, albumId) ->
-                AnimatedAlbumArtEntry(
-                    songId = songId,
-                    albumId = albumId,
-                    filePath = destFile.absolutePath,
-                    mediaType = mediaType,
-                    isAnimated = isAnimated,
-                    updatedAt = now,
-                )
-            }
+            val updatedEntries = mutableListOf<AnimatedAlbumArtEntry>()
 
             synchronized(lock) {
                 val mutable = _entries.value.toMutableMap()
                 val replacedPaths = mutableSetOf<String>()
-                for (entry in newEntries) {
-                    mutable.put(entry.songId, entry)?.let { previous ->
-                        if (previous.filePath != entry.filePath) {
-                            replacedPaths += previous.filePath
+                for ((songId, albumId) in targets) {
+                    val existing = mutable[songId]
+                    val next = when (mediaType) {
+                        AnimatedArtMediaType.GIF -> {
+                            existing?.filePath?.takeIf { it != destFile.absolutePath }?.let { replacedPaths += it }
+                            AnimatedAlbumArtEntry(
+                                songId = songId,
+                                albumId = albumId,
+                                filePath = destFile.absolutePath,
+                                isAnimated = enabled,
+                                videoFilePath = existing?.videoFilePath,
+                                isVideoMode = existing?.isVideoMode ?: false,
+                                updatedAt = now,
+                            )
+                        }
+                        AnimatedArtMediaType.VIDEO -> {
+                            existing?.videoFilePath?.takeIf { it != destFile.absolutePath }?.let { replacedPaths += it }
+                            AnimatedAlbumArtEntry(
+                                songId = songId,
+                                albumId = albumId,
+                                filePath = existing?.filePath,
+                                isAnimated = existing?.isAnimated ?: true,
+                                videoFilePath = destFile.absolutePath,
+                                isVideoMode = enabled,
+                                updatedAt = now,
+                            )
                         }
                     }
+                    mutable[songId] = next
+                    updatedEntries += next
                 }
                 val updatedMap = mutable.toMap()
                 writeIndexLocked(dir, updatedMap)
@@ -308,12 +457,12 @@ object AnimatedAlbumArtManager {
                 deleteUnreferencedFilesLocked(replacedPaths, updatedMap)
             }
 
-            newEntries
+            updatedEntries
         }
     }
 
     /**
-     * Toggles Animated vs Static display mode for a song.
+     * Toggles Animated vs Static display mode for a song's GIF cover art.
      */
     suspend fun setAnimatedEnabled(
         context: Context,
@@ -334,7 +483,28 @@ object AnimatedAlbumArtManager {
     }
 
     /**
-     * Toggles Animated vs Static display mode for every animated entry belonging to [albumId].
+     * Toggles Video vs Song (Image/GIF) mode for a song's synced Music Video.
+     */
+    suspend fun setVideoModeEnabled(
+        context: Context,
+        songId: String,
+        enabled: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        ensureLoaded(context)
+        val dir = storageDir(context)
+        synchronized(lock) {
+            val existing = _entries.value[songId] ?: return@synchronized
+            if (existing.isVideoMode == enabled) return@synchronized
+            val updatedMap = _entries.value.toMutableMap().apply {
+                put(songId, existing.copy(isVideoMode = enabled))
+            }.toMap()
+            writeIndexLocked(dir, updatedMap)
+            _entries.value = updatedMap
+        }
+    }
+
+    /**
+     * Toggles Animated vs Static display mode for every GIF entry belonging to [albumId].
      */
     suspend fun setAlbumAnimatedEnabled(
         context: Context,
@@ -348,7 +518,7 @@ object AnimatedAlbumArtManager {
             val current = _entries.value
             var changed = false
             val updated = current.mapValues { (_, entry) ->
-                if (entry.albumId == albumId && entry.isAnimated != enabled) {
+                if (entry.albumId == albumId && entry.hasGif && entry.isAnimated != enabled) {
                     changed = true
                     entry.copy(isAnimated = enabled)
                 } else {
@@ -363,11 +533,33 @@ object AnimatedAlbumArtManager {
     }
 
     /**
-     * Removes animated album art for [songIds] and deletes any underlying files no longer referenced.
+     * Removes only the GIF cover art slot for [songIds], preserving any attached Music Video.
      */
-    suspend fun removeAnimatedArt(
+    suspend fun removeGifArt(
         context: Context,
         songIds: Collection<String>,
+    ) = removeMediaSlot(context, songIds, AnimatedArtMediaType.GIF)
+
+    suspend fun removeGifArt(context: Context, songId: String) {
+        removeGifArt(context, listOf(songId))
+    }
+
+    /**
+     * Removes only the synced Music Video slot for [songIds], preserving any image/GIF cover art.
+     */
+    suspend fun removeVideo(
+        context: Context,
+        songIds: Collection<String>,
+    ) = removeMediaSlot(context, songIds, AnimatedArtMediaType.VIDEO)
+
+    suspend fun removeVideo(context: Context, songId: String) {
+        removeVideo(context, listOf(songId))
+    }
+
+    private suspend fun removeMediaSlot(
+        context: Context,
+        songIds: Collection<String>,
+        slot: AnimatedArtMediaType,
     ) = withContext(Dispatchers.IO) {
         if (songIds.isEmpty()) return@withContext
         ensureLoaded(context)
@@ -375,19 +567,34 @@ object AnimatedAlbumArtManager {
         synchronized(lock) {
             val mutable = _entries.value.toMutableMap()
             val removedPaths = mutableSetOf<String>()
+            var changed = false
             for (songId in songIds) {
-                mutable.remove(songId)?.let { removedPaths += it.filePath }
+                val existing = mutable[songId] ?: continue
+                val next = when (slot) {
+                    AnimatedArtMediaType.GIF -> {
+                        existing.filePath?.let { removedPaths += it }
+                        existing.copy(filePath = null)
+                    }
+                    AnimatedArtMediaType.VIDEO -> {
+                        existing.videoFilePath?.let { removedPaths += it }
+                        existing.copy(videoFilePath = null, isVideoMode = false)
+                    }
+                }
+                if (next != existing) {
+                    changed = true
+                    if (!next.hasGif && !next.hasVideo) {
+                        mutable.remove(songId)
+                    } else {
+                        mutable[songId] = next
+                    }
+                }
             }
-            if (removedPaths.isEmpty()) return@synchronized
+            if (!changed) return@synchronized
             val updatedMap = mutable.toMap()
             writeIndexLocked(dir, updatedMap)
             _entries.value = updatedMap
             deleteUnreferencedFilesLocked(removedPaths, updatedMap)
         }
-    }
-
-    suspend fun removeAnimatedArt(context: Context, songId: String) {
-        removeAnimatedArt(context, listOf(songId))
     }
 
     private fun storageDir(context: Context): File =
@@ -430,9 +637,14 @@ object AnimatedAlbumArtManager {
                 JSONObject().apply {
                     put("songId", entry.songId)
                     put("albumId", entry.albumId)
-                    put("filePath", entry.filePath)
-                    put("mediaType", entry.mediaType.wireValue)
+                    if (!entry.filePath.isNullOrBlank()) {
+                        put("filePath", entry.filePath)
+                    }
                     put("isAnimated", entry.isAnimated)
+                    if (!entry.videoFilePath.isNullOrBlank()) {
+                        put("videoFilePath", entry.videoFilePath)
+                    }
+                    put("isVideoMode", entry.isVideoMode)
                     put("updatedAt", entry.updatedAt)
                 },
             )
@@ -450,15 +662,36 @@ object AnimatedAlbumArtManager {
         for (i in 0 until array.length()) {
             val obj = array.optJSONObject(i) ?: continue
             val songId = obj.optString("songId").takeIf { it.isNotBlank() } ?: continue
-            val filePath = obj.optString("filePath").takeIf { it.isNotBlank() } ?: continue
-            val mediaType = AnimatedArtMediaType.fromWireValue(obj.optString("mediaType")) ?: continue
-            if (!fileExists(filePath)) continue
+            val legacyMediaType = AnimatedArtMediaType.fromWireValue(obj.optString("mediaType"))
+            val rawFilePath = obj.optString("filePath").takeIf { it.isNotBlank() }
+            val rawVideoPath = obj.optString("videoFilePath").takeIf { it.isNotBlank() }
+
+            val gifPath: String?
+            val videoPath: String?
+            val isAnimated: Boolean
+            val isVideoMode: Boolean
+
+            if (rawVideoPath != null || legacyMediaType != AnimatedArtMediaType.VIDEO) {
+                gifPath = rawFilePath?.takeIf(fileExists)
+                videoPath = rawVideoPath?.takeIf(fileExists)
+                isAnimated = obj.optBoolean("isAnimated", true)
+                isVideoMode = obj.optBoolean("isVideoMode", videoPath != null)
+            } else {
+                // Migrate legacy single-slot video entries transparently.
+                gifPath = null
+                videoPath = rawFilePath?.takeIf(fileExists)
+                isAnimated = true
+                isVideoMode = obj.optBoolean("isAnimated", true)
+            }
+
+            if (gifPath == null && videoPath == null) continue
             result[songId] = AnimatedAlbumArtEntry(
                 songId = songId,
                 albumId = obj.optLong("albumId", -1L),
-                filePath = filePath,
-                mediaType = mediaType,
-                isAnimated = obj.optBoolean("isAnimated", true),
+                filePath = gifPath,
+                isAnimated = isAnimated,
+                videoFilePath = videoPath,
+                isVideoMode = isVideoMode,
                 updatedAt = obj.optLong("updatedAt", 0L),
             )
         }
@@ -490,7 +723,11 @@ object AnimatedAlbumArtManager {
         candidatePaths: Collection<String>,
         activeEntries: Map<String, AnimatedAlbumArtEntry>,
     ) {
-        val stillReferenced = activeEntries.values.mapTo(HashSet()) { it.filePath }
+        val stillReferenced = HashSet<String>(activeEntries.size * 2)
+        for (entry in activeEntries.values) {
+            entry.filePath?.let { stillReferenced += it }
+            entry.videoFilePath?.let { stillReferenced += it }
+        }
         for (path in candidatePaths) {
             if (path !in stillReferenced) {
                 runCatching { File(path).delete() }

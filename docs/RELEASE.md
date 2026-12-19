@@ -1,6 +1,6 @@
 # Release Checklist
 
-PixelPlayerOSS releases are shipped from `main` after the release candidate passes local checks and a basic device smoke test.
+PixelPlayer LV releases are shipped from `main` after the release candidate passes local checks and a basic device smoke test.
 
 ## Versioning
 
@@ -69,22 +69,22 @@ Install the release candidate and verify:
 The Updates screen (`data/update/`) reads two sources, so keep their formats stable:
 
 - **Stable:** `https://f-droid.org/api/v1/packages/<applicationId>` (`suggestedVersionCode`) and the F-Droid APK at `https://f-droid.org/repo/<applicationId>_<versionCode>.apk`. The app treats any version name without a `-` suffix as an F-Droid install.
-- **Alpha:** GitHub prereleases tagged `v<X.Y.Z>-alpha.<N>` with assets named `PixelPlayerOSS-<X.Y.Z>-alpha.<N>-<abi>.apk`, as produced by `.github/workflows/alpha-release.yml`. Renaming tags or assets there breaks alpha update discovery.
+- **Alpha:** GitHub prereleases tagged `v<X.Y.Z>-alpha.<N>` with assets named `PixelPlayerLV-<X.Y.Z>-alpha.<N>-<abi>.apk`, as produced by `.github/workflows/alpha-release.yml`. Renaming tags or assets there breaks alpha update discovery.
 
 F-Droid and alpha builds are signed with different keys. The updater installs only same-channel releases whose signer matches the installed app, and walks users through uninstalling to switch channels.
 
 ## Retracing Crash Reports
 
-Release builds are minified with R8, so stack traces from the in-app crash reporter are obfuscated. Each alpha release carries its R8 mapping as `PixelPlayerOSS-<X.Y.Z>-alpha.<N>-mapping.txt.gz`. Nightly runs keep theirs for 30 days as the `PixelPlayerOSS-phone-nightly-<short-sha>-mapping` workflow artifact.
+Release builds are minified with R8, so stack traces from the in-app crash reporter are obfuscated. Each alpha release carries its R8 mapping as `PixelPlayerLV-<X.Y.Z>-alpha.<N>-mapping.txt.gz`. Nightly runs keep theirs for 30 days as the `PixelPlayerLV-phone-nightly-<short-sha>-mapping` workflow artifact.
 
 1. Download the mapping for the exact build that crashed. A mapping from any other build gives wrong results.
    - Alpha: take the version from the issue (the crash log has none) and download that release's mapping asset.
-   - Nightly: nightlies keep the plain `APP_VERSION_NAME`, so the version does not identify one. Ask the reporter which `PixelPlayerOSS-phone-nightly-<short-sha>` artifact they installed and download the mapping artifact with the same SHA. It unzips to a plain `mapping.txt`.
+   - Nightly: nightlies keep the plain `APP_VERSION_NAME`, so the version does not identify one. Ask the reporter which `PixelPlayerLV-phone-nightly-<short-sha>` artifact they installed and download the mapping artifact with the same SHA. It unzips to a plain `mapping.txt`.
 2. Save the stack trace to `trace.txt` and run (for an alpha mapping):
 
 ```sh
-gunzip PixelPlayerOSS-<X.Y.Z>-alpha.<N>-mapping.txt.gz
-$ANDROID_HOME/cmdline-tools/latest/bin/retrace PixelPlayerOSS-<X.Y.Z>-alpha.<N>-mapping.txt trace.txt
+gunzip PixelPlayerLV-<X.Y.Z>-alpha.<N>-mapping.txt.gz
+$ANDROID_HOME/cmdline-tools/latest/bin/retrace PixelPlayerLV-<X.Y.Z>-alpha.<N>-mapping.txt trace.txt
 ```
 
 ## Publishing

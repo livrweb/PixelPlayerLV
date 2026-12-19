@@ -162,7 +162,12 @@ import com.lostf1sh.pixelplayeross.presentation.components.ToggleSegmentButton
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.withContext
+import com.lostf1sh.pixelplayeross.presentation.components.SongVideoModeToggle
+import com.lostf1sh.pixelplayeross.presentation.components.SyncedVideoAlbumArtView
+import com.lostf1sh.pixelplayeross.presentation.components.rememberAnimatedAlbumArtForSong
 import com.lostf1sh.pixelplayeross.presentation.components.rememberModalSheetState
+import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
+import java.io.File
 
 private const val SKIP_COMMAND_GUARD_MS = 96L
 
@@ -563,6 +568,7 @@ fun FullPlayerContent(
             isSheetDragGestureActive = isSheetDragGestureActive,
             expansionFractionProvider = expansionFractionProvider,
             currentSheetState = currentSheetState,
+            currentPositionProvider = currentPositionProvider,
             isPlayingProvider = isPlayingProvider,
             playWhenReadyProvider = playWhenReadyProvider,
             placeholderColor = placeholderColor,
@@ -1069,6 +1075,7 @@ private fun FullPlayerAlbumCoverSection(
     isSheetDragGestureActive: Boolean,
     expansionFractionProvider: () -> Float,
     currentSheetState: PlayerSheetState,
+    currentPositionProvider: () -> Long,
     isPlayingProvider: () -> Boolean,
     playWhenReadyProvider: () -> Boolean,
     placeholderColor: Color,
@@ -1087,6 +1094,12 @@ private fun FullPlayerAlbumCoverSection(
         animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
         label = "AlbumArtScale"
     )
+    val animatedEntry = rememberAnimatedAlbumArtForSong(song.id)
+    val videoPath = animatedEntry?.videoFilePath
+    val hasVideo = videoPath != null
+    val isVideoMode = videoPath != null && animatedEntry.isVideoMode
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
 
     BoxWithConstraints(
         modifier = modifier
@@ -1094,80 +1107,122 @@ private fun FullPlayerAlbumCoverSection(
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
+        val horizontalInset = if (isVideoMode) 8.dp else if (fitCarouselToHeight) 0.dp else 24.dp
+        val contentMaxWidth = (maxWidth - horizontalInset * 2).coerceAtLeast(1.dp)
         val pageWidthFraction = when {
             currentPlaybackQueue.size == 1 || carouselStyle == CarouselStyle.NO_PEEK -> 1f
             carouselStyle == CarouselStyle.TWO_PEEK -> 0.6f
             else -> 0.8f
         }
-        val baseCarouselHeight = maxWidth * pageWidthFraction
+        val baseCarouselHeight = contentMaxWidth * pageWidthFraction
         val carouselHeight = if (maxHeight != Dp.Infinity && maxHeight > 0.dp) {
             minOf(baseCarouselHeight, maxHeight * 0.85f)
         } else {
             baseCarouselHeight
         }
         val carouselWidth = if (fitCarouselToHeight || carouselHeight < baseCarouselHeight) {
-            minOf(maxWidth, carouselHeight / pageWidthFraction)
+            minOf(contentMaxWidth, carouselHeight / pageWidthFraction)
         } else {
-            maxWidth
+            contentMaxWidth
         }
 
-        DelayedContent(
-            shouldDelay = shouldDelay,
-            showPlaceholders = loadingTweaks.showPlaceholders,
-            applyPlaceholderDelayOnClose = loadingTweaks.applyPlaceholdersOnClose,
-            switchOnDragRelease = loadingTweaks.switchOnDragRelease,
-            isSheetDragGestureActive = isSheetDragGestureActive,
-            sharedBoundsModifier = Modifier.width(carouselWidth).height(carouselHeight),
-            expansionFractionProvider = expansionFractionProvider,
-            isExpandedOverride = currentSheetState == PlayerSheetState.EXPANDED,
-            normalStartThreshold = 0.08f,
-            delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
-            delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
-            placeholder = {
-                if (loadingTweaks.transparentPlaceholders) {
-                    Box(
-                        Modifier
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalInset),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (hasVideo) {
+                SongVideoModeToggle(
+                    isVideoMode = isVideoMode,
+                    onSelectVideoMode = { enableVideo ->
+                        coroutineScope.launch {
+                            AnimatedAlbumArtManager.setVideoModeEnabled(
+                                context = context,
+                                songId = song.id,
+                                enabled = enableVideo,
+                            )
+                        }
+                    },
+                )
+            }
+
+            if (isVideoMode) {
+                val videoUri = remember(videoPath) { Uri.fromFile(File(videoPath)) }
+                val isSheetExpanded = currentSheetState == PlayerSheetState.EXPANDED &&
+                    expansionFractionProvider() > 0.2f
+                SyncedVideoAlbumArtView(
+                    mediaUri = videoUri,
+                    shouldPlay = isSheetExpanded,
+                    cornerRadius = 22.dp,
+                    syncToPlayback = true,
+                    isPlayingProvider = isPlayingProvider,
+                    currentPositionProvider = currentPositionProvider,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(carouselHeight),
+                )
+            } else {
+                DelayedContent(
+                    shouldDelay = shouldDelay,
+                    showPlaceholders = loadingTweaks.showPlaceholders,
+                    applyPlaceholderDelayOnClose = loadingTweaks.applyPlaceholdersOnClose,
+                    switchOnDragRelease = loadingTweaks.switchOnDragRelease,
+                    isSheetDragGestureActive = isSheetDragGestureActive,
+                    sharedBoundsModifier = Modifier.width(carouselWidth).height(carouselHeight),
+                    expansionFractionProvider = expansionFractionProvider,
+                    isExpandedOverride = currentSheetState == PlayerSheetState.EXPANDED,
+                    normalStartThreshold = 0.08f,
+                    delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
+                    delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
+                    placeholder = {
+                        if (loadingTweaks.transparentPlaceholders) {
+                            Box(
+                                Modifier
+                                    .height(carouselHeight)
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        scaleX = albumArtScale
+                                        scaleY = albumArtScale
+                                    }
+                            )
+                        } else {
+                            AlbumPlaceholder(
+                                height = carouselHeight,
+                                color = placeholderColor,
+                                onColor = placeholderOnColor,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = albumArtScale
+                                    scaleY = albumArtScale
+                                }
+                            )
+                        }
+                    }
+                ) {
+                    AlbumCarouselSection(
+                        currentSong = song,
+                        queue = currentPlaybackQueue,
+                        expansionFraction = 1f,
+                        currentMediaItemIndex = currentMediaItemIndex,
+                        requestedScrollIndex = requestedScrollIndex,
+                        onSongSelected = { newSong, index ->
+                            if (newSong.id != song.id || index != currentMediaItemIndex) {
+                                onSongSelected(newSong, index)
+                            }
+                        },
+                        onAlbumClick = onAlbumClick,
+                        carouselStyle = carouselStyle,
+                        modifier = Modifier
                             .height(carouselHeight)
-                            .fillMaxWidth()
                             .graphicsLayer {
                                 scaleX = albumArtScale
                                 scaleY = albumArtScale
-                            }
-                    )
-                } else {
-                    AlbumPlaceholder(
-                        height = carouselHeight,
-                        color = placeholderColor,
-                        onColor = placeholderOnColor,
-                        modifier = Modifier.graphicsLayer {
-                            scaleX = albumArtScale
-                            scaleY = albumArtScale
-                        }
+                            },
+                        albumArtQuality = albumArtQuality
                     )
                 }
             }
-        ) {
-            AlbumCarouselSection(
-                currentSong = song,
-                queue = currentPlaybackQueue,
-                expansionFraction = 1f,
-                currentMediaItemIndex = currentMediaItemIndex,
-                requestedScrollIndex = requestedScrollIndex,
-                onSongSelected = { newSong, index ->
-                    if (newSong.id != song.id || index != currentMediaItemIndex) {
-                        onSongSelected(newSong, index)
-                    }
-                },
-                onAlbumClick = onAlbumClick,
-                carouselStyle = carouselStyle,
-                modifier = Modifier
-                    .height(carouselHeight)
-                    .graphicsLayer {
-                        scaleX = albumArtScale
-                        scaleY = albumArtScale
-                    },
-                albumArtQuality = albumArtQuality
-            )
         }
     }
 }
@@ -1451,18 +1506,16 @@ private fun FullPlayerPortraitContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(paddingValues)
-            .padding(
-                horizontal = 24.dp,
-                vertical = 0.dp
-            ),
+            .padding(paddingValues),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceAround
     ) {
         albumCoverSection(Modifier)
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(Modifier.align(Alignment.Start)) {
@@ -1471,7 +1524,14 @@ private fun FullPlayerPortraitContent(
             playerProgressSection()
         }
 
-        controlsSection()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            controlsSection()
+        }
     }
 }
 

@@ -9,10 +9,10 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot1.jpeg" alt="PixelPlayerOSS home screen" width="205"/>
-  <img src="assets/screenshot2.jpeg" alt="PixelPlayerOSS now playing screen" width="205"/>
-  <img src="assets/screenshot3.jpeg" alt="PixelPlayerOSS library screen" width="205"/>
-  <img src="assets/screenshot4.jpeg" alt="PixelPlayerOSS lyrics screen" width="205"/>
+  <img src="assets/screenshot1.jpeg" alt="PixelPlayer LV home screen" width="205"/>
+  <img src="assets/screenshot2.jpeg" alt="PixelPlayer LV now playing screen" width="205"/>
+  <img src="assets/screenshot3.jpeg" alt="PixelPlayer LV library screen" width="205"/>
+  <img src="assets/screenshot4.jpeg" alt="PixelPlayer LV lyrics screen" width="205"/>
 </p>
 
 ## What It Is

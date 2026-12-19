@@ -213,13 +213,14 @@ fun AlbumCarouselSection(
                             modifier = Modifier.fillMaxSize(),
                             targetSize = targetSize
                         )
-                        if (animatedEntry != null) {
-                            val mediaUri = remember(animatedEntry.filePath) {
-                                Uri.fromFile(File(animatedEntry.filePath))
+                        val gifPath = animatedEntry?.filePath
+                        if (animatedEntry != null && gifPath != null) {
+                            val mediaUri = remember(gifPath) {
+                                Uri.fromFile(File(gifPath))
                             }
                             AnimatedAlbumArtMediaLayer(
                                 mediaUri = mediaUri,
-                                mediaType = animatedEntry.mediaType,
+                                mediaType = com.lostf1sh.pixelplayeross.utils.AnimatedArtMediaType.GIF,
                                 shouldPlay = animatedEntry.isAnimated && isFocusedItem && expansionFraction > 0.2f,
                                 modifier = Modifier.fillMaxSize(),
                             )
