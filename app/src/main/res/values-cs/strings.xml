@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name_change_title">Změna názvu aplikace</string>
-    <string name="app_name_change_message">Aplikace se teď jmenuje PixelPlayerOSS. Příjemný poslech!</string>
+    <string name="app_name_change_message">Aplikace se teď jmenuje PixelPlayer LV. Příjemný poslech!</string>
     <string name="do_not_show_again">Znovu nezobrazovat</string>
     <string name="dismiss">Zavřít</string>
     <string name="all_files_access_title">Je potřeba zvláštní oprávnění</string>
-    <string name="all_files_access_description">K úpravě metadat skladeb v souborech MP3 potřebuje PixelPlayerOSS přístup ke všem souborům. Díky tomu může zapisovat metadata přímo do skladeb. Povolte přístup na další obrazovce.</string>
+    <string name="all_files_access_description">K úpravě metadat skladeb v souborech MP3 potřebuje PixelPlayer LV přístup ke všem souborům. Díky tomu může zapisovat metadata přímo do skladeb. Povolte přístup na další obrazovce.</string>
     <string name="grant_permission_button">Udělit oprávnění</string>
     <string name="error">Chyba</string>
     <string name="cancel">Zrušit</string>

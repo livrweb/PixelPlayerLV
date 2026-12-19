@@ -33,7 +33,7 @@ import kotlinx.coroutines.withContext
 const val DEFAULT_ICON_EXPORT_SIZE_PX = 1024
 const val DEFAULT_ICON_INSET_FRACTION = 0.19f
 const val ROUNDED_ICON_CORNER_FRACTION = 0.24f
-const val ICON_EXPORT_GALLERY_SUBFOLDER = "PixelPlayerOSS"
+const val ICON_EXPORT_GALLERY_SUBFOLDER = "PixelPlayer LV"
 private const val ICON_EXPORT_CACHE_DIRECTORY = "icon_export"
 private const val ICON_EXPORT_SHARE_FILE_NAME = "pixelplayer_m3_icon.png"
 
@@ -211,7 +211,7 @@ fun renderMaterial3IconBitmap(
 }
 
 /**
- * Exports the Material 3 icon PNG directly into Pictures/PixelPlayerOSS via MediaStore.
+ * Exports the Material 3 icon PNG directly into Pictures/PixelPlayer LV via MediaStore.
  * On Android 10+ (minSdk 30), inserting app-owned media requires no storage permissions.
  */
 suspend fun saveMaterial3IconToGallery(

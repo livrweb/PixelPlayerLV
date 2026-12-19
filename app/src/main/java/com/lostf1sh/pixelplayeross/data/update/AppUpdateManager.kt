@@ -390,7 +390,7 @@ class AppUpdateManager @Inject constructor(
     private fun updatesDir() = File(context.cacheDir, UPDATES_DIR)
 
     private fun downloadedApk(release: AppRelease) =
-        File(updatesDir(), "PixelPlayerOSS-${release.versionName}.apk")
+        File(updatesDir(), "PixelPlayerLV-${release.versionName}.apk")
 
     private companion object {
         const val UPDATES_DIR = "updates"

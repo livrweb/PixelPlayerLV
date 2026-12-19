@@ -1,6 +1,6 @@
 # F-Droid
 
-PixelPlayerOSS is published on F-Droid:
+PixelPlayer LV is published on F-Droid:
 
 ```text
 https://f-droid.org/packages/com.lostf1sh.pixelplayeross/

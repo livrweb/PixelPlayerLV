@@ -3,14 +3,14 @@ Categories:
   - Online Media Player
 License: GPL-3.0-or-later
 AuthorName: lostf1sh
-SourceCode: https://github.com/PixelPlayerHQ/PixelPlayerOSS
-IssueTracker: https://github.com/PixelPlayerHQ/PixelPlayerOSS/issues
-Changelog: https://github.com/PixelPlayerHQ/PixelPlayerOSS/blob/HEAD/CHANGELOG.md
+SourceCode: https://github.com/livrweb/PixelPlayerOSSLV
+IssueTracker: https://github.com/livrweb/PixelPlayerOSSLV/issues
+Changelog: https://github.com/livrweb/PixelPlayerOSSLV/blob/HEAD/CHANGELOG.md
 
-AutoName: PixelPlayerOSS
+AutoName: PixelPlayer LV
 
 RepoType: git
-Repo: https://github.com/PixelPlayerHQ/PixelPlayerOSS.git
+Repo: https://github.com/livrweb/PixelPlayerOSSLV.git
 
 Builds:
   - versionName: 0.1.0

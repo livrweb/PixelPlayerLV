@@ -11,7 +11,7 @@ class ThirdPartyNoticesTest {
     private val sample = """
         # Third-Party Notices
 
-        PixelPlayerOSS is licensed under the GPL-3.0.
+        PixelPlayer LV is licensed under the GPL-3.0.
 
         Bundled fonts:
 

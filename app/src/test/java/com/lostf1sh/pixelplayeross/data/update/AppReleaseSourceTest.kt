@@ -44,7 +44,7 @@ class AppReleaseSourceTest {
         val latest = AppReleaseSource.parseLatestAlpha(releases, listOf("arm64-v8a"))!!
 
         assertThat(latest.versionName).isEqualTo("0.3.0-alpha.16")
-        assertThat(latest.apkUrl).endsWith("/PixelPlayerOSS-0.3.0-alpha.16-arm64-v8a.apk")
+        assertThat(latest.apkUrl).endsWith("/PixelPlayerLV-0.3.0-alpha.16-arm64-v8a.apk")
     }
 
     @Test
@@ -110,7 +110,7 @@ class AppReleaseSourceTest {
     @Test
     fun `fetchLatestAlpha follows Link next header when page one has no installable alpha`() {
         val requestedUrls = mutableListOf<String>()
-        val page2Url = "https://api.github.com/repos/PixelPlayerHQ/PixelPlayerOSS/releases?per_page=100&page=2"
+        val page2Url = "https://api.github.com/repos/livrweb/PixelPlayerOSSLV/releases?per_page=100&page=2"
         val client = OkHttpClient.Builder()
             .addInterceptor(Interceptor { chain ->
                 val req = chain.request()
@@ -157,10 +157,10 @@ class AppReleaseSourceTest {
     ): String {
         val name = tag.removePrefix("v")
         val assets = abis.joinToString(prefix = "[", postfix = "]") { abi ->
-            """{"name":"PixelPlayerOSS-$name-$abi.apk","size":37082259,
-               "browser_download_url":"https://github.com/PixelPlayerHQ/PixelPlayerOSS/releases/download/$tag/PixelPlayerOSS-$name-$abi.apk"}"""
+            """{"name":"PixelPlayerLV-$name-$abi.apk","size":37082259,
+               "browser_download_url":"https://github.com/livrweb/PixelPlayerOSSLV/releases/download/$tag/PixelPlayerLV-$name-$abi.apk"}"""
         }
         return """{"tag_name":"$tag","prerelease":$prerelease,"draft":$draft,
-                   "html_url":"https://github.com/PixelPlayerHQ/PixelPlayerOSS/releases/tag/$tag","assets":$assets}"""
+                   "html_url":"https://github.com/livrweb/PixelPlayerOSSLV/releases/tag/$tag","assets":$assets}"""
     }
 }
