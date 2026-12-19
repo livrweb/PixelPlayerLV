@@ -71,7 +71,7 @@
     <string name="cd_disc_number_icon">Disc number</string>
     <string name="cd_search_lyrics_lrclib">Search lyrics on lrclib.net</string>
     <string name="edit_song_cover_art_heading">Cover art</string>
-    <string name="edit_song_cover_art_hint">Select an image, GIF, or video so your cover art looks great across the app.</string>
+    <string name="edit_song_cover_art_hint">Select an image or GIF so your cover art looks great across the app.</string>
     <string name="edit_song_change_cover_art">Change cover art</string>
     <string name="edit_song_delete_cover_art">Delete cover art</string>
     <string name="cd_cover_art_preview">Preview of the new cover art</string>
@@ -85,6 +85,17 @@
     <string name="cd_album_art_toggle_animated">Album art is animated. Tap to switch to static.</string>
     <string name="cd_album_art_toggle_static">Album art is static. Tap to switch to animated.</string>
     <string name="toast_animated_art_save_failed">Failed to save animated cover art</string>
+    <string name="edit_song_music_video_heading">Music video</string>
+    <string name="edit_song_music_video_hint">Attach a full-frame video synced to playback alongside your cover art.</string>
+    <string name="batch_edit_music_video_hint">Attach a synced music video for all %1$d selected songs</string>
+    <string name="edit_song_attach_video">Attach video</string>
+    <string name="edit_song_change_video">Change video</string>
+    <string name="edit_song_remove_video">Remove video</string>
+    <string name="edit_song_no_video_attached">No video attached</string>
+    <string name="player_mode_song">Song</string>
+    <string name="player_mode_video">Video</string>
+    <string name="cd_player_mode_song">Switch to cover art</string>
+    <string name="cd_player_mode_video">Switch to synced video</string>
     <string name="edit_song_custom_metadata_heading">Optional metadata</string>
     <string name="edit_song_custom_metadata_description">Set a 0–5 rating or add text fields such as MOOD, COMMENT, YEAR, or BPM.</string>
     <string name="edit_song_rating">Rating (0–5)</string>

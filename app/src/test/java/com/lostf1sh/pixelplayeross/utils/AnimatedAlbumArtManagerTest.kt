@@ -44,7 +44,9 @@ class AnimatedAlbumArtManagerTest {
     }
 
     @Test
-    fun `index serialization round-trips entries and drops missing files`(@TempDir tempDir: File) {
+    fun `index serialization round-trips independent GIF and Video slots and drops missing files`(
+        @TempDir tempDir: File,
+    ) {
         val existingGif = File(tempDir, "song_1.gif").apply { writeText("gif") }
         val existingMp4 = File(tempDir, "song_2.mp4").apply { writeText("mp4") }
         val missingFile = File(tempDir, "missing.mp4")
@@ -54,24 +56,27 @@ class AnimatedAlbumArtManagerTest {
                 songId = "1",
                 albumId = 10L,
                 filePath = existingGif.absolutePath,
-                mediaType = AnimatedArtMediaType.GIF,
                 isAnimated = true,
+                videoFilePath = existingMp4.absolutePath,
+                isVideoMode = true,
                 updatedAt = 1000L,
             ),
             "2" to AnimatedAlbumArtEntry(
                 songId = "2",
                 albumId = 20L,
-                filePath = existingMp4.absolutePath,
-                mediaType = AnimatedArtMediaType.VIDEO,
-                isAnimated = false,
+                filePath = null,
+                isAnimated = true,
+                videoFilePath = existingMp4.absolutePath,
+                isVideoMode = false,
                 updatedAt = 2000L,
             ),
             "3" to AnimatedAlbumArtEntry(
                 songId = "3",
                 albumId = 30L,
                 filePath = missingFile.absolutePath,
-                mediaType = AnimatedArtMediaType.VIDEO,
                 isAnimated = true,
+                videoFilePath = null,
+                isVideoMode = false,
                 updatedAt = 3000L,
             ),
         )
@@ -81,12 +86,29 @@ class AnimatedAlbumArtManagerTest {
 
         assertEquals(2, restored.size)
         assertEquals(input["1"], restored["1"])
+        assertTrue(restored["1"]!!.hasGif && restored["1"]!!.hasVideo)
         assertEquals(input["2"], restored["2"])
+        assertFalse(restored["2"]!!.hasGif)
+        assertTrue(restored["2"]!!.hasVideo)
         assertNull(restored["3"])
     }
 
     @Test
-    fun `deleteUnreferencedFilesLocked preserves shared files until last song reference is removed`(
+    fun `deserializeIndex migrates legacy single-slot video entry to videoFilePath`(@TempDir tempDir: File) {
+        val legacyVideo = File(tempDir, "legacy.mp4").apply { writeText("mp4") }
+        val legacyJson = """
+            {"entries":[{"songId":"99","albumId":5,"filePath":"${legacyVideo.absolutePath}","mediaType":"video","isAnimated":true,"updatedAt":1234}]}
+        """.trimIndent()
+
+        val restored = AnimatedAlbumArtManager.deserializeIndex(legacyJson)
+        val entry = restored["99"]!!
+        assertNull(entry.filePath)
+        assertEquals(legacyVideo.absolutePath, entry.videoFilePath)
+        assertTrue(entry.isVideoMode)
+    }
+
+    @Test
+    fun `deleteUnreferencedFilesLocked preserves shared files across GIF and Video slots`(
         @TempDir tempDir: File,
     ) {
         val sharedVideo = File(tempDir, "shared.mp4").apply { writeText("video") }
@@ -96,9 +118,8 @@ class AnimatedAlbumArtManagerTest {
             "song_2" to AnimatedAlbumArtEntry(
                 songId = "song_2",
                 albumId = 42L,
-                filePath = sharedVideo.absolutePath,
-                mediaType = AnimatedArtMediaType.VIDEO,
-                isAnimated = true,
+                videoFilePath = sharedVideo.absolutePath,
+                isVideoMode = true,
             ),
         )
 

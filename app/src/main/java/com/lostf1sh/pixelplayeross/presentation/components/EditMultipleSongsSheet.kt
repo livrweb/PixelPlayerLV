@@ -141,10 +141,11 @@ private fun EditMultipleSongsContent(
     var isCoverArtDeleted by remember { mutableStateOf(false) }
     var showCoverArtCropper by remember { mutableStateOf(false) }
     var pendingCoverArtUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingAnimatedArtUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingAnimatedArtType by remember { mutableStateOf<AnimatedArtMediaType?>(null) }
+    var pendingGifArtUri by remember { mutableStateOf<Uri?>(null) }
     var animatedModeEnabled by remember { mutableStateOf(true) }
-    var clearAnimatedArt by remember { mutableStateOf(false) }
+    var clearGifArt by remember { mutableStateOf(false) }
+    var pendingVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var clearVideo by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -154,15 +155,18 @@ private fun EditMultipleSongsContent(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            val animatedType = AnimatedAlbumArtManager.detectMediaType(context, uri)
-            if (animatedType != null) {
-                pendingAnimatedArtUri = uri
-                pendingAnimatedArtType = animatedType
+            val detected = AnimatedAlbumArtManager.detectMediaType(context, uri)
+            if (detected == AnimatedArtMediaType.GIF) {
+                pendingGifArtUri = uri
                 animatedModeEnabled = true
-                clearAnimatedArt = false
+                clearGifArt = false
                 isCoverArtDeleted = false
                 coroutineScope.launch {
-                    val poster = AnimatedAlbumArtManager.extractPosterBitmap(context, uri, animatedType)
+                    val poster = AnimatedAlbumArtManager.extractPosterBitmap(
+                        context,
+                        uri,
+                        AnimatedArtMediaType.GIF,
+                    )
                     if (poster != null) {
                         coverArtPreview = poster.asImageBitmap()
                         coverArtUpdate = AnimatedAlbumArtManager.encodePosterCoverArtUpdate(poster)
@@ -175,6 +179,15 @@ private fun EditMultipleSongsContent(
                 pendingCoverArtUri = uri
                 showCoverArtCropper = true
             }
+        }
+    }
+
+    val pickMusicVideoLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pendingVideoUri = uri
+            clearVideo = false
         }
     }
 
@@ -205,9 +218,8 @@ private fun EditMultipleSongsContent(
                 coverArtPreview = result.preview
                 coverArtUpdate = result.update
                 isCoverArtDeleted = false
-                pendingAnimatedArtUri = null
-                pendingAnimatedArtType = null
-                clearAnimatedArt = true
+                pendingGifArtUri = null
+                clearGifArt = true
                 showCoverArtCropper = false
                 pendingCoverArtUri = null
             }
@@ -282,33 +294,53 @@ private fun EditMultipleSongsContent(
                         modifier = Modifier.fillMaxWidth(),
                         songsCount = songs.size,
                         preview = coverArtPreview,
-                        animatedMediaUri = pendingAnimatedArtUri,
-                        animatedMediaType = pendingAnimatedArtType,
+                        animatedMediaUri = pendingGifArtUri,
+                        animatedMediaType = pendingGifArtUri?.let { AnimatedArtMediaType.GIF },
                         isAnimatedMode = animatedModeEnabled,
                         isDeleted = isCoverArtDeleted,
                         onToggleAnimatedMode = { animatedModeEnabled = !animatedModeEnabled },
                         onPickNewArt = {
                             pickCoverArtLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
                         onDelete = {
                             coverArtPreview = null
                             isCoverArtDeleted = true
-                            pendingAnimatedArtUri = null
-                            pendingAnimatedArtType = null
-                            clearAnimatedArt = true
+                            pendingGifArtUri = null
+                            clearGifArt = true
                             coverArtUpdate = CoverArtUpdate(isDeletion = true)
                         },
                         onReset = {
                             coverArtPreview = null
                             coverArtUpdate = null
                             isCoverArtDeleted = false
-                            pendingAnimatedArtUri = null
-                            pendingAnimatedArtType = null
-                            clearAnimatedArt = false
+                            pendingGifArtUri = null
+                            clearGifArt = false
                             animatedModeEnabled = true
                         }
+                    )
+                }
+
+                item {
+                    MusicVideoEditorCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        videoUri = pendingVideoUri,
+                        hasPendingChanges = pendingVideoUri != null || clearVideo,
+                        hintText = stringResource(R.string.batch_edit_music_video_hint, songs.size),
+                        onPickVideo = {
+                            pickMusicVideoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        onRemoveVideo = {
+                            pendingVideoUri = null
+                            clearVideo = true
+                        },
+                        onReset = {
+                            pendingVideoUri = null
+                            clearVideo = false
+                        },
                     )
                 }
 
@@ -444,34 +476,59 @@ private fun EditMultipleSongsContent(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            val animUri = pendingAnimatedArtUri
-                            val animType = pendingAnimatedArtType
-                            val shouldRemoveAnim = clearAnimatedArt || isCoverArtDeleted
-                            val shouldAnimate = animatedModeEnabled
+                            val gifUri = pendingGifArtUri
+                            val shouldRemoveGif = clearGifArt || isCoverArtDeleted
+                            val shouldAnimateGif = animatedModeEnabled
+                            val videoUri = pendingVideoUri
+                            val shouldRemoveVideo = clearVideo
                             coroutineScope.launch {
+                                var saveFailed = false
                                 when {
-                                    animUri != null && animType != null -> {
-                                        val saveResult = AnimatedAlbumArtManager.saveAnimatedArtForSongs(
-                                            context = context,
-                                            targets = songs.map { it.id to it.albumId },
-                                            sourceUri = animUri,
-                                            mediaType = animType,
-                                            isAnimated = shouldAnimate,
-                                        )
-                                        if (saveResult.isFailure) {
-                                            Toast.makeText(
-                                                context,
-                                                animatedSaveFailedMessage,
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
+                                    gifUri != null -> {
+                                        if (AnimatedAlbumArtManager.saveMediaForSongs(
+                                                context = context,
+                                                targets = songs.map { it.id to it.albumId },
+                                                sourceUri = gifUri,
+                                                mediaType = AnimatedArtMediaType.GIF,
+                                                enabled = shouldAnimateGif,
+                                            ).isFailure
+                                        ) {
+                                            saveFailed = true
                                         }
                                     }
-                                    shouldRemoveAnim -> {
-                                        AnimatedAlbumArtManager.removeAnimatedArt(
+                                    shouldRemoveGif -> {
+                                        AnimatedAlbumArtManager.removeGifArt(
                                             context = context,
                                             songIds = songs.map { it.id },
                                         )
                                     }
+                                }
+                                when {
+                                    videoUri != null -> {
+                                        if (AnimatedAlbumArtManager.saveMediaForSongs(
+                                                context = context,
+                                                targets = songs.map { it.id to it.albumId },
+                                                sourceUri = videoUri,
+                                                mediaType = AnimatedArtMediaType.VIDEO,
+                                                enabled = true,
+                                            ).isFailure
+                                        ) {
+                                            saveFailed = true
+                                        }
+                                    }
+                                    shouldRemoveVideo -> {
+                                        AnimatedAlbumArtManager.removeVideo(
+                                            context = context,
+                                            songIds = songs.map { it.id },
+                                        )
+                                    }
+                                }
+                                if (saveFailed) {
+                                    Toast.makeText(
+                                        context,
+                                        animatedSaveFailedMessage,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                                 onSave(
                                     songs,
