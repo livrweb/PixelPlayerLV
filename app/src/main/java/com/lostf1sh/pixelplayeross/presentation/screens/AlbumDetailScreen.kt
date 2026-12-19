@@ -103,13 +103,20 @@ import coil.size.Size
 import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.data.model.Album
 import com.lostf1sh.pixelplayeross.data.offline.CloudOfflineRepository
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
+import com.lostf1sh.pixelplayeross.presentation.components.AlbumArtMediaModeBadge
+import com.lostf1sh.pixelplayeross.presentation.components.AnimatedAlbumArtMediaLayer
 import com.lostf1sh.pixelplayeross.presentation.components.CollapsibleCommonTopBar
 import com.lostf1sh.pixelplayeross.presentation.components.ExpressiveScrollBar
 import com.lostf1sh.pixelplayeross.presentation.components.MiniPlayerHeight
 import com.lostf1sh.pixelplayeross.presentation.components.PlaylistBottomSheet
 import com.lostf1sh.pixelplayeross.presentation.components.SmartImage
 import com.lostf1sh.pixelplayeross.presentation.components.SongInfoBottomSheet
+import com.lostf1sh.pixelplayeross.presentation.components.rememberAnimatedAlbumArtForAlbum
 import com.lostf1sh.pixelplayeross.presentation.components.resolveNavBarOccupiedHeight
+import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
+import java.io.File
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
 import com.lostf1sh.pixelplayeross.presentation.components.subcomps.EnhancedSongListItem
@@ -742,6 +749,9 @@ private fun AlbumHeaderBackdrop(
         )
     }
     if (expandedContentAlpha <= 0.01f) return
+    val animatedEntry = rememberAnimatedAlbumArtForAlbum(album.id)
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -759,11 +769,41 @@ private fun AlbumHeaderBackdrop(
             onState = onHeaderArtworkState,
             modifier = Modifier.fillMaxSize()
         )
+        if (animatedEntry != null) {
+            val mediaUri = remember(animatedEntry.filePath) {
+                Uri.fromFile(File(animatedEntry.filePath))
+            }
+            AnimatedAlbumArtMediaLayer(
+                mediaUri = mediaUri,
+                mediaType = animatedEntry.mediaType,
+                shouldPlay = animatedEntry.isAnimated && expandedContentAlpha > 0.1f,
+                alpha = expandedContentAlpha,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(headerOverlayBrush)
         )
+        if (animatedEntry != null && expandedContentAlpha > 0.35f) {
+            AlbumArtMediaModeBadge(
+                isAnimated = animatedEntry.isAnimated,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 16.dp, bottom = HeroHeaderOverlap + 8.dp),
+                onToggle = {
+                    val nextAnimated = !animatedEntry.isAnimated
+                    coroutineScope.launch {
+                        AnimatedAlbumArtManager.setAlbumAnimatedEnabled(
+                            context = context,
+                            albumId = album.id,
+                            enabled = nextAnimated,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 
