@@ -9,15 +9,15 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot_home.png" alt="PixelPlayer LV home screen" width="220"/>
-  <img src="assets/screenshot_now_playing_video.png" alt="PixelPlayer LV now playing synced music video screen" width="220"/>
-  <img src="assets/screenshot_now_playing_song.png" alt="PixelPlayer LV now playing cover art screen" width="220"/>
+  <img src="assets/screenshot_home.png" alt="PixelPlayer LV home screen" width="180"/>
+  <img src="assets/screenshot_now_playing_video.png" alt="PixelPlayer LV now playing synced music video screen" width="180"/>
+  <img src="assets/screenshot_now_playing_song.png" alt="PixelPlayer LV now playing cover art screen" width="180"/>
 </p>
 
 <p align="center">
-  <img src="assets/screenshot_library.png" alt="PixelPlayer LV library screen" width="220"/>
-  <img src="assets/screenshot_lyrics.png" alt="PixelPlayer LV synced lyrics screen" width="220"/>
-  <img src="assets/screenshot_about.png" alt="PixelPlayer LV about screen" width="220"/>
+  <img src="assets/screenshot_library.png" alt="PixelPlayer LV library screen" width="180"/>
+  <img src="assets/screenshot_lyrics.png" alt="PixelPlayer LV synced lyrics screen" width="180"/>
+  <img src="assets/screenshot_about.png" alt="PixelPlayer LV about screen" width="180"/>
 </p>
 
 ## What It Is
