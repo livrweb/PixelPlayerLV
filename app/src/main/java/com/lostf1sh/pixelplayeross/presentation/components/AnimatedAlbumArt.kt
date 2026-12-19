@@ -1,8 +1,6 @@
 package com.lostf1sh.pixelplayeross.presentation.components
 
 import android.graphics.ImageDecoder
-import android.graphics.Matrix
-import android.graphics.SurfaceTexture
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -36,8 +34,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -352,18 +348,11 @@ fun SyncedVideoAlbumArtView(
     val latestShouldPlay by rememberUpdatedState(shouldPlay)
 
     var videoMetadata by remember(mediaUri) { mutableStateOf<VideoMetadata?>(null) }
-    var videoWidth by remember(mediaUri) { mutableIntStateOf(0) }
-    var videoHeight by remember(mediaUri) { mutableIntStateOf(0) }
-    var pixelWidthHeightRatio by remember(mediaUri) { mutableFloatStateOf(1f) }
 
     LaunchedEffect(context, mediaUri) {
         val meta = AnimatedAlbumArtManager.readVideoMetadata(context, mediaUri)
         if (meta != null) {
             videoMetadata = meta
-            if (videoWidth == 0 || videoHeight == 0) {
-                videoWidth = meta.displayWidth.toInt().coerceAtLeast(1)
-                videoHeight = meta.displayHeight.toInt().coerceAtLeast(1)
-            }
         }
     }
 
@@ -373,6 +362,7 @@ fun SyncedVideoAlbumArtView(
             .build()
             .apply {
                 volume = 0f
+                videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
                 repeatMode = if (syncToPlayback) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
                 trackSelectionParameters = trackSelectionParameters
                     .buildUpon()
@@ -431,15 +421,13 @@ fun SyncedVideoAlbumArtView(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                if (videoSize.width > 0 && videoSize.height > 0) {
-                    videoWidth = videoSize.width
-                    videoHeight = videoSize.height
-                    pixelWidthHeightRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+                if (videoMetadata == null && videoSize.width > 0 && videoSize.height > 0) {
+                    val par = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
                     videoMetadata = VideoMetadata(
                         width = videoSize.width,
                         height = videoSize.height,
                         rotationDegrees = 0,
-                        pixelWidthHeightRatio = pixelWidthHeightRatio,
+                        pixelWidthHeightRatio = par,
                     )
                 }
             }
@@ -453,8 +441,6 @@ fun SyncedVideoAlbumArtView(
     }
 
     val effectiveAspectRatio = videoMetadata?.aspectRatio ?: (16f / 9f)
-    val effectiveVideoWidth = (videoWidth * pixelWidthHeightRatio).toInt()
-    val effectiveVideoHeight = videoHeight
 
     BoxWithConstraints(
         modifier = modifier,
@@ -482,51 +468,15 @@ fun SyncedVideoAlbumArtView(
                 factory = { ctx ->
                     TextureView(ctx).apply {
                         isOpaque = false
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(
-                                surface: SurfaceTexture,
-                                width: Int,
-                                height: Int,
-                            ) {
-                                applyFitCenterTransform(
-                                    this@apply,
-                                    width,
-                                    height,
-                                    effectiveVideoWidth,
-                                    effectiveVideoHeight,
-                                )
-                            }
-
-                            override fun onSurfaceTextureSizeChanged(
-                                surface: SurfaceTexture,
-                                width: Int,
-                                height: Int,
-                            ) {
-                                applyFitCenterTransform(
-                                    this@apply,
-                                    width,
-                                    height,
-                                    effectiveVideoWidth,
-                                    effectiveVideoHeight,
-                                )
-                            }
-
-                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
-
-                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-                        }
+                        // Identity transform makes TextureView stretch the video buffer cleanly
+                        // edge-to-edge to the exact metadata-computed container dimensions.
+                        setTransform(null)
                         exoPlayer.setVideoTextureView(this)
                     }
                 },
                 update = { textureView ->
+                    textureView.setTransform(null)
                     exoPlayer.setVideoTextureView(textureView)
-                    applyFitCenterTransform(
-                        textureView = textureView,
-                        viewWidth = textureView.width,
-                        viewHeight = textureView.height,
-                        videoWidth = effectiveVideoWidth,
-                        videoHeight = effectiveVideoHeight,
-                    )
                 },
             )
         }
@@ -586,38 +536,4 @@ private fun GifAlbumArtView(
             }
         },
     )
-}
-
-/**
- * Scales the TextureView so the entire video frame fits inside the view without cropping
- * (letterboxed on black, matching YouTube Music's video player).
- */
-private fun applyFitCenterTransform(
-    textureView: TextureView,
-    viewWidth: Int,
-    viewHeight: Int,
-    videoWidth: Int,
-    videoHeight: Int,
-) {
-    if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
-
-    val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
-    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-
-    val scaleX: Float
-    val scaleY: Float
-    if (videoRatio > viewRatio) {
-        // Video is wider than view (e.g. 16:9 inside square/portrait box): fit width, letterbox top/bottom.
-        scaleX = 1f
-        scaleY = viewRatio / videoRatio
-    } else {
-        // Video is taller than view: fit height, pillarbox left/right.
-        scaleX = videoRatio / viewRatio
-        scaleY = 1f
-    }
-
-    val matrix = Matrix().apply {
-        setScale(scaleX, scaleY, viewWidth / 2f, viewHeight / 2f)
-    }
-    textureView.setTransform(matrix)
 }
