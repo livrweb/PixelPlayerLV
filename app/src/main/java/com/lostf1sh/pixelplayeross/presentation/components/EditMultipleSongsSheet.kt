@@ -35,9 +35,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.BoxWithConstraints
+import android.widget.Toast
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
+import com.lostf1sh.pixelplayeross.utils.AnimatedArtMediaType
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.coroutines.launch
 
 /**
  * Data class representing a field that can have mixed values across multiple songs
@@ -135,13 +141,40 @@ private fun EditMultipleSongsContent(
     var isCoverArtDeleted by remember { mutableStateOf(false) }
     var showCoverArtCropper by remember { mutableStateOf(false) }
     var pendingCoverArtUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAnimatedArtUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAnimatedArtType by remember { mutableStateOf<AnimatedArtMediaType?>(null) }
+    var animatedModeEnabled by remember { mutableStateOf(true) }
+    var clearAnimatedArt by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val animatedSaveFailedMessage = stringResource(R.string.toast_animated_art_save_failed)
 
     val pickCoverArtLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            pendingCoverArtUri = uri
-            showCoverArtCropper = true
+            val animatedType = AnimatedAlbumArtManager.detectMediaType(context, uri)
+            if (animatedType != null) {
+                pendingAnimatedArtUri = uri
+                pendingAnimatedArtType = animatedType
+                animatedModeEnabled = true
+                clearAnimatedArt = false
+                isCoverArtDeleted = false
+                coroutineScope.launch {
+                    val poster = AnimatedAlbumArtManager.extractPosterBitmap(context, uri, animatedType)
+                    if (poster != null) {
+                        coverArtPreview = poster.asImageBitmap()
+                        coverArtUpdate = AnimatedAlbumArtManager.encodePosterCoverArtUpdate(poster)
+                    } else {
+                        coverArtPreview = null
+                        coverArtUpdate = null
+                    }
+                }
+            } else {
+                pendingCoverArtUri = uri
+                showCoverArtCropper = true
+            }
         }
     }
 
@@ -172,6 +205,9 @@ private fun EditMultipleSongsContent(
                 coverArtPreview = result.preview
                 coverArtUpdate = result.update
                 isCoverArtDeleted = false
+                pendingAnimatedArtUri = null
+                pendingAnimatedArtType = null
+                clearAnimatedArt = true
                 showCoverArtCropper = false
                 pendingCoverArtUri = null
             }
@@ -246,21 +282,32 @@ private fun EditMultipleSongsContent(
                         modifier = Modifier.fillMaxWidth(),
                         songsCount = songs.size,
                         preview = coverArtPreview,
+                        animatedMediaUri = pendingAnimatedArtUri,
+                        animatedMediaType = pendingAnimatedArtType,
+                        isAnimatedMode = animatedModeEnabled,
                         isDeleted = isCoverArtDeleted,
+                        onToggleAnimatedMode = { animatedModeEnabled = !animatedModeEnabled },
                         onPickNewArt = {
                             pickCoverArtLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                             )
                         },
                         onDelete = {
                             coverArtPreview = null
                             isCoverArtDeleted = true
+                            pendingAnimatedArtUri = null
+                            pendingAnimatedArtType = null
+                            clearAnimatedArt = true
                             coverArtUpdate = CoverArtUpdate(isDeletion = true)
                         },
                         onReset = {
                             coverArtPreview = null
                             coverArtUpdate = null
                             isCoverArtDeleted = false
+                            pendingAnimatedArtUri = null
+                            pendingAnimatedArtType = null
+                            clearAnimatedArt = false
+                            animatedModeEnabled = true
                         }
                     )
                 }
@@ -397,21 +444,51 @@ private fun EditMultipleSongsContent(
                     Spacer(Modifier.width(8.dp))
                     Button(
                         onClick = {
-                            onSave(
-                                songs,
-                                title,
-                                artist,
-                                album,
-                                albumArtist,
-                                composer,
-                                genre,
-                                lyrics,
-                                trackNumber?.toIntOrNull(),
-                                discNumber?.toIntOrNull(),
-                                replayGainTrackGainDb,
-                                replayGainAlbumGainDb,
-                                coverArtUpdate
-                            )
+                            val animUri = pendingAnimatedArtUri
+                            val animType = pendingAnimatedArtType
+                            val shouldRemoveAnim = clearAnimatedArt || isCoverArtDeleted
+                            val shouldAnimate = animatedModeEnabled
+                            coroutineScope.launch {
+                                when {
+                                    animUri != null && animType != null -> {
+                                        val saveResult = AnimatedAlbumArtManager.saveAnimatedArtForSongs(
+                                            context = context,
+                                            targets = songs.map { it.id to it.albumId },
+                                            sourceUri = animUri,
+                                            mediaType = animType,
+                                            isAnimated = shouldAnimate,
+                                        )
+                                        if (saveResult.isFailure) {
+                                            Toast.makeText(
+                                                context,
+                                                animatedSaveFailedMessage,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                    shouldRemoveAnim -> {
+                                        AnimatedAlbumArtManager.removeAnimatedArt(
+                                            context = context,
+                                            songIds = songs.map { it.id },
+                                        )
+                                    }
+                                }
+                                onSave(
+                                    songs,
+                                    title,
+                                    artist,
+                                    album,
+                                    albumArtist,
+                                    composer,
+                                    genre,
+                                    lyrics,
+                                    trackNumber?.toIntOrNull(),
+                                    discNumber?.toIntOrNull(),
+                                    replayGainTrackGainDb,
+                                    replayGainAlbumGainDb,
+                                    coverArtUpdate
+                                )
+                            }
                         },
                         modifier = Modifier.height(48.dp)
                     ) {
@@ -461,7 +538,11 @@ private fun BatchCoverArtEditorCard(
     modifier: Modifier = Modifier,
     songsCount: Int,
     preview: ImageBitmap?,
+    animatedMediaUri: Uri? = null,
+    animatedMediaType: AnimatedArtMediaType? = null,
+    isAnimatedMode: Boolean = true,
     isDeleted: Boolean,
+    onToggleAnimatedMode: () -> Unit = {},
     onPickNewArt: () -> Unit,
     onDelete: () -> Unit,
     onReset: () -> Unit,
@@ -541,6 +622,14 @@ private fun BatchCoverArtEditorCard(
                             }
                         }
                     }
+                    if (!isDeleted && animatedMediaUri != null && animatedMediaType != null) {
+                        AnimatedAlbumArtMediaLayer(
+                            mediaUri = animatedMediaUri,
+                            mediaType = animatedMediaType,
+                            shouldPlay = isAnimatedMode,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -553,6 +642,15 @@ private fun BatchCoverArtEditorCard(
                                 )
                             )
                     )
+                    if (!isDeleted && animatedMediaUri != null && animatedMediaType != null) {
+                        AlbumArtMediaModeBadge(
+                            isAnimated = isAnimatedMode,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                            onToggle = onToggleAnimatedMode,
+                        )
+                    }
                 }
             }
 
@@ -582,7 +680,7 @@ private fun BatchCoverArtEditorCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 ) {
-                    if (preview != null || isDeleted) {
+                    if (preview != null || animatedMediaUri != null || isDeleted) {
                         TextButton(onClick = onReset) {
                             Icon(Icons.Rounded.Restore, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))

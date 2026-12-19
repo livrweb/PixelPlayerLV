@@ -75,13 +75,17 @@ import androidx.compose.ui.text.font.FontWeight
 import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.media3.common.Player
+import android.widget.Toast
 import com.lostf1sh.pixelplayeross.data.media.AudioMetadataReader
 import com.lostf1sh.pixelplayeross.data.media.CoverArtUpdate
 import com.lostf1sh.pixelplayeross.data.media.CustomMetadataChanges
 import com.lostf1sh.pixelplayeross.data.media.CustomMetadataField
 import com.lostf1sh.pixelplayeross.data.media.buildCustomMetadataChanges
+import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
+import com.lostf1sh.pixelplayeross.utils.AnimatedArtMediaType
 import dev.shreyaspatil.capturable.controller.rememberCaptureController
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -159,18 +163,47 @@ private fun EditSongContent(
     var originalCustomFields by remember { mutableStateOf<List<CustomMetadataField>>(emptyList()) }
     var customFields by remember { mutableStateOf<List<CustomMetadataField>>(emptyList()) }
     var customMetadataError by remember { mutableStateOf<String?>(null) }
+    val existingAnimatedArt = rememberAnimatedAlbumArtForSong(song.id)
     var coverArtPreview by remember { mutableStateOf<ImageBitmap?>(null) }
     var editedCoverArt by remember { mutableStateOf<CoverArtUpdate?>(null) }
     var isCoverArtDeleted by remember { mutableStateOf(false) }
     var showCoverArtCropper by remember { mutableStateOf(false) }
     var pendingCoverArtUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAnimatedArtUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingAnimatedArtType by remember { mutableStateOf<AnimatedArtMediaType?>(null) }
+    var removeExistingAnimatedArt by remember { mutableStateOf(false) }
+    var animatedModeEnabled by remember(song.id, existingAnimatedArt?.isAnimated) {
+        mutableStateOf(existingAnimatedArt?.isAnimated ?: true)
+    }
 
     var showInfoDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val animatedSaveFailedMessage = stringResource(R.string.toast_animated_art_save_failed)
+
     val pickCoverArtLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            pendingCoverArtUri = uri
-            showCoverArtCropper = true
+            val animatedType = AnimatedAlbumArtManager.detectMediaType(context, uri)
+            if (animatedType != null) {
+                pendingAnimatedArtUri = uri
+                pendingAnimatedArtType = animatedType
+                removeExistingAnimatedArt = false
+                isCoverArtDeleted = false
+                animatedModeEnabled = true
+                coroutineScope.launch {
+                    val poster = AnimatedAlbumArtManager.extractPosterBitmap(context, uri, animatedType)
+                    if (poster != null) {
+                        coverArtPreview = poster.asImageBitmap()
+                        editedCoverArt = AnimatedAlbumArtManager.encodePosterCoverArtUpdate(poster)
+                    } else {
+                        coverArtPreview = null
+                        editedCoverArt = null
+                    }
+                }
+            } else {
+                pendingCoverArtUri = uri
+                showCoverArtCropper = true
+            }
         }
     }
 
@@ -195,6 +228,9 @@ private fun EditSongContent(
         coverArtPreview = null
         editedCoverArt = null
         isCoverArtDeleted = false
+        pendingAnimatedArtUri = null
+        pendingAnimatedArtType = null
+        removeExistingAnimatedArt = false
 
         if (song.path.isNotBlank()) {
             val embeddedMetadata = withContext(Dispatchers.IO) {
@@ -243,6 +279,9 @@ private fun EditSongContent(
                 coverArtPreview = result.preview
                 editedCoverArt = result.update
                 isCoverArtDeleted = false
+                pendingAnimatedArtUri = null
+                pendingAnimatedArtType = null
+                removeExistingAnimatedArt = true
                 showCoverArtCropper = false
                 pendingCoverArtUri = null
             }
@@ -334,25 +373,43 @@ private fun EditSongContent(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
+                val activeAnimatedUri = pendingAnimatedArtUri
+                    ?: existingAnimatedArt?.takeIf { !removeExistingAnimatedArt && !isCoverArtDeleted }
+                        ?.let { Uri.fromFile(File(it.filePath)) }
+                val activeAnimatedType = pendingAnimatedArtType
+                    ?: existingAnimatedArt?.takeIf { !removeExistingAnimatedArt && !isCoverArtDeleted }
+                        ?.mediaType
                 CoverArtEditorCard(
                     modifier = Modifier.fillMaxWidth(),
                     albumArtUri = song.albumArtUriString,
                     preview = coverArtPreview,
+                    animatedMediaUri = activeAnimatedUri,
+                    animatedMediaType = activeAnimatedType,
+                    isAnimatedMode = animatedModeEnabled,
                     isDeleted = isCoverArtDeleted,
+                    hasPendingChanges = coverArtPreview != null || pendingAnimatedArtUri != null || isCoverArtDeleted,
+                    onToggleAnimatedMode = { animatedModeEnabled = !animatedModeEnabled },
                     onPickNewArt = {
                         pickCoverArtLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                         )
                     },
                     onDelete = {
                         coverArtPreview = null
                         isCoverArtDeleted = true
+                        pendingAnimatedArtUri = null
+                        pendingAnimatedArtType = null
+                        removeExistingAnimatedArt = true
                         editedCoverArt = CoverArtUpdate(isDeletion = true)
                     },
                     onReset = {
                         coverArtPreview = null
                         editedCoverArt = null
                         isCoverArtDeleted = false
+                        pendingAnimatedArtUri = null
+                        pendingAnimatedArtType = null
+                        removeExistingAnimatedArt = false
+                        animatedModeEnabled = existingAnimatedArt?.isAnimated ?: true
                     }
                 )
             }
@@ -808,21 +865,56 @@ private fun EditSongContent(
                                 editedFields = customFields
                             ).onSuccess { customMetadataChanges ->
                                 customMetadataError = null
-                                onSave(
-                                    title.trim(),
-                                    artist.trim(),
-                                    album.trim(),
-                                    albumArtist.trim(),
-                                    composer.trim(),
-                                    genre.trim(),
-                                    lyrics,
-                                    resolvedTrackNumber,
-                                    resolvedDiscNumber,
-                                    replayGainTrackGainDb.trim(),
-                                    replayGainAlbumGainDb.trim(),
-                                    editedCoverArt,
-                                    customMetadataChanges
-                                )
+                                val animUri = pendingAnimatedArtUri
+                                val animType = pendingAnimatedArtType
+                                val shouldRemoveAnim = removeExistingAnimatedArt || isCoverArtDeleted
+                                val shouldAnimate = animatedModeEnabled
+                                coroutineScope.launch {
+                                    when {
+                                        animUri != null && animType != null -> {
+                                            val saveResult = AnimatedAlbumArtManager.saveAnimatedArtFromUri(
+                                                context = context,
+                                                songId = song.id,
+                                                albumId = song.albumId,
+                                                sourceUri = animUri,
+                                                mediaType = animType,
+                                                isAnimated = shouldAnimate,
+                                            )
+                                            if (saveResult.isFailure) {
+                                                Toast.makeText(
+                                                    context,
+                                                    animatedSaveFailedMessage,
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+                                        }
+                                        shouldRemoveAnim -> {
+                                            AnimatedAlbumArtManager.removeAnimatedArt(context, song.id)
+                                        }
+                                        existingAnimatedArt != null && existingAnimatedArt.isAnimated != shouldAnimate -> {
+                                            AnimatedAlbumArtManager.setAnimatedEnabled(
+                                                context = context,
+                                                songId = song.id,
+                                                enabled = shouldAnimate,
+                                            )
+                                        }
+                                    }
+                                    onSave(
+                                        title.trim(),
+                                        artist.trim(),
+                                        album.trim(),
+                                        albumArtist.trim(),
+                                        composer.trim(),
+                                        genre.trim(),
+                                        lyrics,
+                                        resolvedTrackNumber,
+                                        resolvedDiscNumber,
+                                        replayGainTrackGainDb.trim(),
+                                        replayGainAlbumGainDb.trim(),
+                                        editedCoverArt,
+                                        customMetadataChanges
+                                    )
+                                }
                             }.onFailure { error ->
                                 customMetadataError = error.message
                                     ?: context.getString(R.string.edit_song_custom_metadata_invalid)
@@ -844,7 +936,12 @@ private fun CoverArtEditorCard(
     modifier: Modifier = Modifier,
     albumArtUri: String?,
     preview: ImageBitmap?,
+    animatedMediaUri: Uri? = null,
+    animatedMediaType: AnimatedArtMediaType? = null,
+    isAnimatedMode: Boolean = true,
     isDeleted: Boolean,
+    hasPendingChanges: Boolean = preview != null || isDeleted,
+    onToggleAnimatedMode: () -> Unit = {},
     onPickNewArt: () -> Unit,
     onDelete: () -> Unit,
     onReset: () -> Unit,
@@ -931,6 +1028,14 @@ private fun CoverArtEditorCard(
                             )
                         }
                     }
+                    if (!isDeleted && animatedMediaUri != null && animatedMediaType != null) {
+                        AnimatedAlbumArtMediaLayer(
+                            mediaUri = animatedMediaUri,
+                            mediaType = animatedMediaType,
+                            shouldPlay = isAnimatedMode,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -943,6 +1048,15 @@ private fun CoverArtEditorCard(
                                 )
                             )
                     )
+                    if (!isDeleted && animatedMediaUri != null && animatedMediaType != null) {
+                        AlbumArtMediaModeBadge(
+                            isAnimated = isAnimatedMode,
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp),
+                            onToggle = onToggleAnimatedMode,
+                        )
+                    }
                 }
             }
 
@@ -964,13 +1078,13 @@ private fun CoverArtEditorCard(
                     Text(stringResource(R.string.edit_song_change_cover_art), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
-                if (preview != null || isDeleted) {
+                if (hasPendingChanges) {
                     TextButton(onClick = onReset) {
                         Icon(Icons.Rounded.Restore, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(stringResource(R.string.action_reset), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                } else if (albumArtUri != null) {
+                } else if (albumArtUri != null || animatedMediaUri != null) {
                     FilledTonalButton(
                         onClick = onDelete,
                         colors = ButtonDefaults.filledTonalButtonColors(

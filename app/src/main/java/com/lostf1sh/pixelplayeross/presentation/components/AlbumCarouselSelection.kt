@@ -26,7 +26,12 @@ import com.lostf1sh.pixelplayeross.presentation.components.scoped.PrefetchAlbumN
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.first
 
+import android.net.Uri
+import androidx.compose.ui.platform.LocalContext
 import com.lostf1sh.pixelplayeross.data.preferences.AlbumArtQuality
+import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
+import java.io.File
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private const val SETTLED_PAGE_OFFSET_EPSILON = 0.001f
@@ -183,7 +188,10 @@ fun AlbumCarouselSection(
                 val coverUri = remember(song.albumArtUriString, albumArtQuality) {
                     song.albumArtUriString?.withNavidromeCoverSize(albumArtQuality.maxSize)
                 }
+                val animatedEntry = rememberAnimatedAlbumArtForSong(song.id)
                 val isFocusedItem = pagerState.currentPage == index
+                val context = LocalContext.current
+                val coroutineScope = rememberCoroutineScope()
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -205,6 +213,33 @@ fun AlbumCarouselSection(
                             modifier = Modifier.fillMaxSize(),
                             targetSize = targetSize
                         )
+                        if (animatedEntry != null) {
+                            val mediaUri = remember(animatedEntry.filePath) {
+                                Uri.fromFile(File(animatedEntry.filePath))
+                            }
+                            AnimatedAlbumArtMediaLayer(
+                                mediaUri = mediaUri,
+                                mediaType = animatedEntry.mediaType,
+                                shouldPlay = animatedEntry.isAnimated && isFocusedItem && expansionFraction > 0.2f,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            AlbumArtMediaModeBadge(
+                                isAnimated = animatedEntry.isAnimated,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(12.dp),
+                                onToggle = {
+                                    val nextAnimated = !animatedEntry.isAnimated
+                                    coroutineScope.launch {
+                                        AnimatedAlbumArtManager.setAnimatedEnabled(
+                                            context = context,
+                                            songId = song.id,
+                                            enabled = nextAnimated,
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
