@@ -138,4 +138,34 @@ class AnimatedAlbumArtManagerTest {
 
         assertFalse(sharedVideo.exists(), "Shared video file should be deleted once no songs reference it")
     }
+
+    @Test
+    fun `VideoMetadata accounts for rotation and pixel aspect ratio`() {
+        val landscape = VideoMetadata(width = 1920, height = 1080, rotationDegrees = 0)
+        assertEquals(16f / 9f, landscape.aspectRatio, 0.01f)
+
+        val rotatedPortrait = VideoMetadata(width = 1920, height = 1080, rotationDegrees = 90)
+        assertEquals(9f / 16f, rotatedPortrait.aspectRatio, 0.01f)
+
+        val anamorphic = VideoMetadata(width = 1440, height = 1080, rotationDegrees = 0, pixelWidthHeightRatio = 4f / 3f)
+        assertEquals(16f / 9f, anamorphic.aspectRatio, 0.01f)
+    }
+
+    @Test
+    fun `calculateOptimalVideoBox fills full width for wide MVs and full height for vertical MVs`() {
+        // 16:9 MV inside a 400 x 400 video space -> fills 400 width x 225 height (zero black bars)
+        val wideBox = calculateOptimalVideoBox(400f, 400f, 16f / 9f)
+        assertEquals(400f, wideBox.width, 0.1f)
+        assertEquals(225f, wideBox.height, 0.1f)
+
+        // 4:3 MV inside 400 x 400 -> fills 400 width x 300 height
+        val standardBox = calculateOptimalVideoBox(400f, 400f, 4f / 3f)
+        assertEquals(400f, standardBox.width, 0.1f)
+        assertEquals(300f, standardBox.height, 0.1f)
+
+        // 9:16 vertical MV inside 400 x 400 -> fills 225 width x 400 height
+        val verticalBox = calculateOptimalVideoBox(400f, 400f, 9f / 16f)
+        assertEquals(225f, verticalBox.width, 0.1f)
+        assertEquals(400f, verticalBox.height, 0.1f)
+    }
 }

@@ -15,11 +15,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VideoFile
 import androidx.compose.material.icons.rounded.Headphones
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,6 +66,8 @@ import com.lostf1sh.pixelplayeross.R
 import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtEntry
 import com.lostf1sh.pixelplayeross.utils.AnimatedAlbumArtManager
 import com.lostf1sh.pixelplayeross.utils.AnimatedArtMediaType
+import com.lostf1sh.pixelplayeross.utils.VideoMetadata
+import com.lostf1sh.pixelplayeross.utils.calculateOptimalVideoBox
 import java.io.File
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -321,8 +329,9 @@ fun AlbumArtMediaModeBadge(
 }
 
 /**
- * Full-frame, letterboxed (fit-center) muted video player that stays synced to the active song's
- * playback position and play/pause state (YTM-style).
+ * Metadata-aware muted video player that reads the MV's container dimensions/rotation to size its
+ * rounded frame optimally inside the available space (no wasted black letterbox bars, no cropped
+ * edges) while staying synced to the active song's playback position and play/pause state.
  *
  * When [syncToPlayback] is false (e.g. editor preview), loops muted continuously.
  */
@@ -332,6 +341,7 @@ fun SyncedVideoAlbumArtView(
     mediaUri: Uri,
     shouldPlay: Boolean,
     modifier: Modifier = Modifier,
+    cornerRadius: Dp = 20.dp,
     syncToPlayback: Boolean = true,
     isPlayingProvider: () -> Boolean = { true },
     currentPositionProvider: () -> Long = { 0L },
@@ -340,6 +350,22 @@ fun SyncedVideoAlbumArtView(
     val latestIsPlaying by rememberUpdatedState(isPlayingProvider)
     val latestPosition by rememberUpdatedState(currentPositionProvider)
     val latestShouldPlay by rememberUpdatedState(shouldPlay)
+
+    var videoMetadata by remember(mediaUri) { mutableStateOf<VideoMetadata?>(null) }
+    var videoWidth by remember(mediaUri) { mutableIntStateOf(0) }
+    var videoHeight by remember(mediaUri) { mutableIntStateOf(0) }
+    var pixelWidthHeightRatio by remember(mediaUri) { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(context, mediaUri) {
+        val meta = AnimatedAlbumArtManager.readVideoMetadata(context, mediaUri)
+        if (meta != null) {
+            videoMetadata = meta
+            if (videoWidth == 0 || videoHeight == 0) {
+                videoWidth = meta.displayWidth.toInt().coerceAtLeast(1)
+                videoHeight = meta.displayHeight.toInt().coerceAtLeast(1)
+            }
+        }
+    }
 
     val exoPlayer = remember(context, mediaUri, syncToPlayback) {
         ExoPlayer.Builder(context.applicationContext)
@@ -402,15 +428,19 @@ fun SyncedVideoAlbumArtView(
         }
     }
 
-    var videoWidth by remember(mediaUri) { mutableIntStateOf(0) }
-    var videoHeight by remember(mediaUri) { mutableIntStateOf(0) }
-
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     videoWidth = videoSize.width
                     videoHeight = videoSize.height
+                    pixelWidthHeightRatio = videoSize.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
+                    videoMetadata = VideoMetadata(
+                        width = videoSize.width,
+                        height = videoSize.height,
+                        rotationDegrees = 0,
+                        pixelWidthHeightRatio = pixelWidthHeightRatio,
+                    )
                 }
             }
         }
@@ -422,50 +452,84 @@ fun SyncedVideoAlbumArtView(
         }
     }
 
-    Box(
-        modifier = modifier.background(Color.Black),
+    val effectiveAspectRatio = videoMetadata?.aspectRatio ?: (16f / 9f)
+    val effectiveVideoWidth = (videoWidth * pixelWidthHeightRatio).toInt()
+    val effectiveVideoHeight = videoHeight
+
+    BoxWithConstraints(
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    isOpaque = false
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(
-                            surface: SurfaceTexture,
-                            width: Int,
-                            height: Int,
-                        ) {
-                            applyFitCenterTransform(this@apply, width, height, videoWidth, videoHeight)
+        val optimalBox = remember(maxWidth, maxHeight, effectiveAspectRatio) {
+            calculateOptimalVideoBox(
+                availableWidth = maxWidth.value,
+                availableHeight = maxHeight.value,
+                videoAspectRatio = effectiveAspectRatio,
+            )
+        }
+        val frameShape = RoundedCornerShape(cornerRadius)
+
+        Box(
+            modifier = Modifier
+                .width(optimalBox.width.dp)
+                .height(optimalBox.height.dp)
+                .clip(frameShape)
+                .background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        isOpaque = false
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(
+                                surface: SurfaceTexture,
+                                width: Int,
+                                height: Int,
+                            ) {
+                                applyFitCenterTransform(
+                                    this@apply,
+                                    width,
+                                    height,
+                                    effectiveVideoWidth,
+                                    effectiveVideoHeight,
+                                )
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(
+                                surface: SurfaceTexture,
+                                width: Int,
+                                height: Int,
+                            ) {
+                                applyFitCenterTransform(
+                                    this@apply,
+                                    width,
+                                    height,
+                                    effectiveVideoWidth,
+                                    effectiveVideoHeight,
+                                )
+                            }
+
+                            override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
+
+                            override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
                         }
-
-                        override fun onSurfaceTextureSizeChanged(
-                            surface: SurfaceTexture,
-                            width: Int,
-                            height: Int,
-                        ) {
-                            applyFitCenterTransform(this@apply, width, height, videoWidth, videoHeight)
-                        }
-
-                        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean = true
-
-                        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                        exoPlayer.setVideoTextureView(this)
                     }
-                    exoPlayer.setVideoTextureView(this)
-                }
-            },
-            update = { textureView ->
-                exoPlayer.setVideoTextureView(textureView)
-                applyFitCenterTransform(
-                    textureView = textureView,
-                    viewWidth = textureView.width,
-                    viewHeight = textureView.height,
-                    videoWidth = videoWidth,
-                    videoHeight = videoHeight,
-                )
-            },
-        )
+                },
+                update = { textureView ->
+                    exoPlayer.setVideoTextureView(textureView)
+                    applyFitCenterTransform(
+                        textureView = textureView,
+                        viewWidth = textureView.width,
+                        viewHeight = textureView.height,
+                        videoWidth = effectiveVideoWidth,
+                        videoHeight = effectiveVideoHeight,
+                    )
+                },
+            )
+        }
     }
 }
 

@@ -57,6 +57,71 @@ data class AnimatedAlbumArtEntry(
 }
 
 /**
+ * Display dimensions and aspect ratio read from a music video's container metadata.
+ */
+data class VideoMetadata(
+    val width: Int,
+    val height: Int,
+    val rotationDegrees: Int = 0,
+    val pixelWidthHeightRatio: Float = 1f,
+) {
+    val displayWidth: Float
+        get() {
+            val rawW = if (rotationDegrees % 180 != 0) height else width
+            return rawW * pixelWidthHeightRatio.coerceAtLeast(0.1f)
+        }
+
+    val displayHeight: Float
+        get() = (if (rotationDegrees % 180 != 0) width else height).toFloat()
+
+    val aspectRatio: Float
+        get() = if (displayWidth > 0f && displayHeight > 0f) {
+            (displayWidth / displayHeight).coerceIn(0.45f, 3.0f)
+        } else {
+            16f / 9f
+        }
+}
+
+data class OptimalVideoBox(
+    val width: Float,
+    val height: Float,
+)
+
+/**
+ * Computes the largest container dimensions inside [availableWidth] x [availableHeight] that
+ * match [videoAspectRatio] exactly so the MV fills its rounded frame edge-to-edge without black
+ * letterbox bars or cropped edges.
+ */
+fun calculateOptimalVideoBox(
+    availableWidth: Float,
+    availableHeight: Float,
+    videoAspectRatio: Float,
+): OptimalVideoBox {
+    if (availableWidth <= 0f || availableHeight <= 0f) {
+        return OptimalVideoBox(0f, 0f)
+    }
+    val safeRatio = if (videoAspectRatio.isFinite() && videoAspectRatio > 0f) {
+        videoAspectRatio.coerceIn(0.45f, 3.0f)
+    } else {
+        16f / 9f
+    }
+    val containerRatio = availableWidth / availableHeight
+    return if (safeRatio >= containerRatio) {
+        // Video is wider than (or equal to) available box: fill 100% width.
+        OptimalVideoBox(
+            width = availableWidth,
+            height = (availableWidth / safeRatio).coerceAtMost(availableHeight),
+        )
+    } else {
+        // Video is taller than available box (e.g. 9:16 vertical MV): fill 100% height.
+        OptimalVideoBox(
+            width = (availableHeight * safeRatio).coerceAtMost(availableWidth),
+            height = availableHeight,
+        )
+    }
+}
+
+/**
  * Determines whether a picked or referenced media item is an animated GIF or video.
  * Returns null for static images (JPEG, PNG, static WebP, etc.).
  */
@@ -173,6 +238,38 @@ object AnimatedAlbumArtManager {
         val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
         val displayName = queryDisplayName(context, uri)
         return detectAnimatedArtMediaType(mimeType, displayName ?: uri.toString())
+    }
+
+    /**
+     * Reads video width, height, and rotation metadata from [uri] via [MediaMetadataRetriever]
+     * so the player can size the video frame cleanly before the first video frame renders.
+     */
+    suspend fun readVideoMetadata(
+        context: Context,
+        uri: Uri,
+    ): VideoMetadata? = withContext(Dispatchers.IO) {
+        runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                    retriever.setDataSource(uri.path)
+                } else {
+                    retriever.setDataSource(context, uri)
+                }
+                val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull() ?: return@runCatching null
+                val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull() ?: return@runCatching null
+                val rotation = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0
+                if (width <= 0 || height <= 0) return@runCatching null
+                VideoMetadata(width = width, height = height, rotationDegrees = rotation)
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.onFailure { error ->
+            Timber.w(error, "Failed to read video metadata for %s", uri)
+        }.getOrNull()
     }
 
     /**
