@@ -2,6 +2,8 @@ package com.lostf1sh.pixelplayeross.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lostf1sh.pixelplayeross.data.ftp.FtpMusicRepository
+import com.lostf1sh.pixelplayeross.data.ftp.FtpStreamProxy
 import com.lostf1sh.pixelplayeross.data.jellyfin.JellyfinRepository
 import com.lostf1sh.pixelplayeross.data.listenbrainz.InvalidServerUrlException
 import com.lostf1sh.pixelplayeross.data.listenbrainz.ListenBrainzProfileStats
@@ -34,6 +36,7 @@ private const val PROFILE_STATS_POLL_MS = 20_000L
 enum class ExternalServiceAccount {
     NAVIDROME,
     JELLYFIN,
+    LIVERS_PROJECTS_FTP,
     LISTENBRAINZ
 }
 
@@ -76,18 +79,24 @@ sealed interface ListenBrainzConnectState {
 data class AccountsUiState(
     val connectedAccounts: List<ExternalAccountUiModel> = emptyList(),
     val disconnectedServices: ImmutableList<ExternalServiceAccount> = persistentListOf(),
-    val listenBrainz: ListenBrainzUiModel? = null
+    val listenBrainz: ListenBrainzUiModel? = null,
+    val isFtpSyncing: Boolean = false
 )
 
 @HiltViewModel
 class AccountsViewModel @Inject constructor(
     private val navidromeRepository: NavidromeRepository,
     private val jellyfinRepository: JellyfinRepository,
+    private val ftpMusicRepository: FtpMusicRepository,
+    private val ftpStreamProxy: FtpStreamProxy,
     private val listenBrainzRepository: ListenBrainzRepository,
     private val listenBrainzPreferences: ListenBrainzPreferencesRepository
 ) : ViewModel() {
 
     private val loggingOutServices = MutableStateFlow<Set<ExternalServiceAccount>>(emptySet())
+
+    private val _ftpStatusMessage = MutableStateFlow<String?>(null)
+    val ftpStatusMessage: StateFlow<String?> = _ftpStatusMessage.asStateFlow()
 
     private val navidromeStateFlow = combine(
         navidromeRepository.isLoggedInFlow,
@@ -101,6 +110,14 @@ class AccountsViewModel @Inject constructor(
         jellyfinRepository.getPlaylists().map { it.size }
     ) { connected, playlistCount ->
         connected to playlistCount
+    }
+
+    private val ftpStateFlow = combine(
+        ftpMusicRepository.isConnectedFlow,
+        ftpMusicRepository.syncedSongCountFlow,
+        ftpMusicRepository.isSyncingFlow
+    ) { connected, songCount, syncing ->
+        Triple(connected, songCount, syncing)
     }
 
     /**
@@ -172,11 +189,13 @@ class AccountsViewModel @Inject constructor(
                 jellyfinStateFlow
             )
         ) { it.toList() },
+        ftpStateFlow,
         listenBrainzStateFlow,
         loggingOutServices
-    ) { states, listenBrainz, activeLogouts ->
+    ) { states, ftpState, listenBrainz, activeLogouts ->
         val (navidromeConnected, navidromePlaylistCount) = states[0]
         val (jellyfinConnected, jellyfinPlaylistCount) = states[1]
+        val (ftpConnected, ftpSongCount, ftpSyncing) = ftpState
 
         val connectedAccounts = buildList {
             if (navidromeConnected) {
@@ -213,6 +232,25 @@ class AccountsViewModel @Inject constructor(
                     )
                 )
             }
+            if (ftpConnected) {
+                add(
+                    ExternalAccountUiModel(
+                        service = ExternalServiceAccount.LIVERS_PROJECTS_FTP,
+                        title = ftpMusicRepository.config.title,
+                        accountLabel = "${ftpMusicRepository.config.displayLocation} · ${ftpMusicRepository.config.username}",
+                        syncedContentLabel = if (ftpSyncing) {
+                            "Syncing library…"
+                        } else {
+                            formatCount(
+                                count = ftpSongCount,
+                                singular = "synced song",
+                                plural = "synced songs"
+                            )
+                        },
+                        isLoggingOut = ExternalServiceAccount.LIVERS_PROJECTS_FTP in activeLogouts
+                    )
+                )
+            }
             if (listenBrainz != null) {
                 add(
                     ExternalAccountUiModel(
@@ -239,15 +277,42 @@ class AccountsViewModel @Inject constructor(
         val disconnectedServices = buildList {
             if (!navidromeConnected) add(ExternalServiceAccount.NAVIDROME)
             if (!jellyfinConnected) add(ExternalServiceAccount.JELLYFIN)
+            if (!ftpConnected) add(ExternalServiceAccount.LIVERS_PROJECTS_FTP)
             if (listenBrainz == null) add(ExternalServiceAccount.LISTENBRAINZ)
         }
 
         AccountsUiState(
             connectedAccounts = connectedAccounts,
             disconnectedServices = disconnectedServices.toImmutableList(),
-            listenBrainz = listenBrainz
+            listenBrainz = listenBrainz,
+            isFtpSyncing = ftpSyncing
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AccountsUiState())
+
+    fun connectOrSyncFtpLibrary() {
+        if (ftpMusicRepository.isSyncingFlow.value) return
+        viewModelScope.launch {
+            val result = if (ftpMusicRepository.isConnected) {
+                ftpMusicRepository.syncLibrary()
+            } else {
+                ftpMusicRepository.connectAndSync()
+            }
+            _ftpStatusMessage.value = result.fold(
+                onSuccess = { count ->
+                    ftpStreamProxy.startIfNeeded()
+                    val label = if (count == 1) "1 song" else "$count songs"
+                    "${ftpMusicRepository.config.title}: synced $label"
+                },
+                onFailure = { error ->
+                    "Failed to connect to ${ftpMusicRepository.config.title}: ${error.message ?: "network error"}"
+                }
+            )
+        }
+    }
+
+    fun clearFtpStatusMessage() {
+        _ftpStatusMessage.value = null
+    }
 
     fun logout(service: ExternalServiceAccount) {
         if (service in loggingOutServices.value) return
@@ -259,6 +324,11 @@ class AccountsViewModel @Inject constructor(
                     when (service) {
                         ExternalServiceAccount.NAVIDROME -> navidromeRepository.logout()
                         ExternalServiceAccount.JELLYFIN -> jellyfinRepository.logout()
+                        ExternalServiceAccount.LIVERS_PROJECTS_FTP -> {
+                            ftpMusicRepository.disconnect()
+                            ftpStreamProxy.stop()
+                            _ftpStatusMessage.value = "Disconnected from ${ftpMusicRepository.config.title}"
+                        }
                         ExternalServiceAccount.LISTENBRAINZ -> listenBrainzRepository.disconnect()
                     }
                 }

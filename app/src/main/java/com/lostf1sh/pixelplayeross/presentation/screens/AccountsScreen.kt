@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -121,7 +122,14 @@ fun AccountsScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val listenBrainzConnectState by viewModel.listenBrainzConnectState.collectAsStateWithLifecycle()
+    val ftpStatusMessage by viewModel.ftpStatusMessage.collectAsStateWithLifecycle()
     var showListenBrainzDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(ftpStatusMessage) {
+        val message = ftpStatusMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        viewModel.clearFtpStatusMessage()
+    }
 
     LaunchedEffect(listenBrainzConnectState) {
         if (listenBrainzConnectState == ListenBrainzConnectState.Success) {
@@ -195,16 +203,22 @@ fun AccountsScreen(
     }
 
     val onConnectService: (ExternalServiceAccount) -> Unit = { service ->
-        if (service == ExternalServiceAccount.LISTENBRAINZ) {
-            showListenBrainzDialog = true
-        } else {
-            openService(
-                context = context,
-                service = service,
-                onOpenNavidromeDashboard = onOpenNavidromeDashboard,
-                onOpenJellyfinDashboard = onOpenJellyfinDashboard,
-                preferDashboard = false
-            )
+        when (service) {
+            ExternalServiceAccount.LISTENBRAINZ -> {
+                showListenBrainzDialog = true
+            }
+            ExternalServiceAccount.LIVERS_PROJECTS_FTP -> {
+                viewModel.connectOrSyncFtpLibrary()
+            }
+            else -> {
+                openService(
+                    context = context,
+                    service = service,
+                    onOpenNavidromeDashboard = onOpenNavidromeDashboard,
+                    onOpenJellyfinDashboard = onOpenJellyfinDashboard,
+                    preferDashboard = false
+                )
+            }
         }
     }
 
@@ -240,13 +254,17 @@ fun AccountsScreen(
                     ConnectedAccountCard(
                         account = account,
                         onManage = {
-                            openService(
-                                context = context,
-                                service = account.service,
-                                onOpenNavidromeDashboard = onOpenNavidromeDashboard,
-                                onOpenJellyfinDashboard = onOpenJellyfinDashboard,
-                                preferDashboard = true
-                            )
+                            if (account.service == ExternalServiceAccount.LIVERS_PROJECTS_FTP) {
+                                viewModel.connectOrSyncFtpLibrary()
+                            } else {
+                                openService(
+                                    context = context,
+                                    service = account.service,
+                                    onOpenNavidromeDashboard = onOpenNavidromeDashboard,
+                                    onOpenJellyfinDashboard = onOpenJellyfinDashboard,
+                                    preferDashboard = true
+                                )
+                            }
                         },
                         onLogout = { viewModel.logout(account.service) },
                         painter = if (account.service == ExternalServiceAccount.JELLYFIN) {
@@ -487,12 +505,20 @@ private fun ConnectedAccountCard(
                 modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    imageVector = if (account.service == ExternalServiceAccount.LIVERS_PROJECTS_FTP) {
+                        Icons.Rounded.Sync
+                    } else {
+                        Icons.AutoMirrored.Rounded.OpenInNew
+                    },
                     contentDescription = null
                 )
                 Spacer(modifier = Modifier.size(8.dp))
                 Text(
-                    text = openService,
+                    text = if (account.service == ExternalServiceAccount.LIVERS_PROJECTS_FTP) {
+                        "Sync Library"
+                    } else {
+                        openService
+                    },
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -587,6 +613,14 @@ private fun servicePalette(service: ExternalServiceAccount): ServicePalette {
             primaryActionContainer = Color(0xFFE3F2FD),
             primaryActionTint = Color(0xFF1565C0)
         )
+        ExternalServiceAccount.LIVERS_PROJECTS_FTP -> ServicePalette(
+            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+            statusContainer = MaterialTheme.colorScheme.secondaryContainer,
+            statusTint = MaterialTheme.colorScheme.onSecondaryContainer,
+            primaryActionContainer = MaterialTheme.colorScheme.primaryContainer,
+            primaryActionTint = MaterialTheme.colorScheme.onPrimaryContainer
+        )
         ExternalServiceAccount.LISTENBRAINZ -> ServicePalette(
             iconContainer = Color(0xFFEB743B),
             iconTint = Color.White,
@@ -602,6 +636,7 @@ private fun accountIcon(service: ExternalServiceAccount): ImageVector {
     return when (service) {
         ExternalServiceAccount.NAVIDROME -> Icons.Rounded.CloudQueue
         ExternalServiceAccount.JELLYFIN -> Icons.Rounded.CloudQueue
+        ExternalServiceAccount.LIVERS_PROJECTS_FTP -> Icons.Rounded.LibraryMusic
         ExternalServiceAccount.LISTENBRAINZ -> Icons.Rounded.GraphicEq
     }
 }
@@ -652,6 +687,7 @@ private fun serviceDisplayName(service: ExternalServiceAccount): String {
     return when (service) {
         ExternalServiceAccount.NAVIDROME -> stringResource(R.string.cd_subsonic_logo)
         ExternalServiceAccount.JELLYFIN -> stringResource(R.string.auth_jellyfin_title)
+        ExternalServiceAccount.LIVERS_PROJECTS_FTP -> "LiversProjects Music Library"
         ExternalServiceAccount.LISTENBRAINZ -> stringResource(R.string.accounts_listenbrainz_title)
     }
 }
@@ -684,6 +720,7 @@ private fun openService(
                 )
             }
         }
+        ExternalServiceAccount.LIVERS_PROJECTS_FTP -> Unit
         ExternalServiceAccount.LISTENBRAINZ -> {
             safeStartActivity(
                 context = context,
@@ -748,6 +785,11 @@ private fun ConnectServiceButton(
             )
             ExternalServiceAccount.NAVIDROME -> Icon(
                 painter = painterResource(R.drawable.ic_navidrome_md3),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            ExternalServiceAccount.LIVERS_PROJECTS_FTP -> Icon(
+                imageVector = Icons.Rounded.LibraryMusic,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp)
             )

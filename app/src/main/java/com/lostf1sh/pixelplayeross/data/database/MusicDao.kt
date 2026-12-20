@@ -414,6 +414,12 @@ interface MusicDao {
     @Query("SELECT COUNT(*) FROM songs WHERE source_type = 6")
     suspend fun getJellyfinSongCount(): Int
 
+    @Query("SELECT id FROM songs WHERE source_type = 7")
+    suspend fun getAllFtpSongIds(): List<Long>
+
+    @Query("SELECT COUNT(*) FROM songs WHERE source_type = 7")
+    fun getFtpSongCountFlow(): Flow<Int>
+
     @Transaction
     suspend fun deleteSongsAndRelatedData(songIds: List<Long>) {
         if (songIds.isEmpty()) return
@@ -441,6 +447,13 @@ interface MusicDao {
         val jellyfinSongIds = getAllJellyfinSongIds()
         if (jellyfinSongIds.isEmpty()) return
         deleteSongsAndRelatedData(jellyfinSongIds)
+    }
+
+    @Transaction
+    suspend fun clearAllFtpSongs() {
+        val ftpSongIds = getAllFtpSongIds()
+        if (ftpSongIds.isEmpty()) return
+        deleteSongsAndRelatedData(ftpSongIds)
     }
 
     /**

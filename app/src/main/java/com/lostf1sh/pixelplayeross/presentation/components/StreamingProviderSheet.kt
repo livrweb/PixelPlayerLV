@@ -29,6 +29,10 @@ import com.lostf1sh.pixelplayeross.presentation.jellyfin.auth.JellyfinLoginActiv
 import com.lostf1sh.pixelplayeross.presentation.navidrome.auth.NavidromeLoginActivity
 import com.lostf1sh.pixelplayeross.ui.theme.RoundedSans
 
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+
 /**
  * Bottom sheet that lets the user choose between streaming providers.
  * Uses a segmented Material 3 Expressive list that matches the other
@@ -42,6 +46,11 @@ fun StreamingProviderSheet(
     onNavigateToNavidromeDashboard: () -> Unit = {},
     isJellyfinLoggedIn: Boolean = false,
     onNavigateToJellyfinDashboard: () -> Unit = {},
+    isFtpConnected: Boolean = false,
+    isFtpSyncing: Boolean = false,
+    ftpSyncedSongCount: Int = 0,
+    onConnectOrSyncFtp: () -> Unit = {},
+    onDisconnectFtp: () -> Unit = {},
     sheetState: SheetState = rememberModalSheetState(
         skipPartiallyExpanded = true
     )
@@ -130,6 +139,43 @@ fun StreamingProviderSheet(
                             onDismissRequest()
                         }
                     )
+
+                    val ftpSubtitle = when {
+                        isFtpSyncing -> "Connecting & syncing library…"
+                        isFtpConnected && ftpSyncedSongCount > 0 -> "Connected · $ftpSyncedSongCount songs · Tap to sync"
+                        isFtpConnected -> "Connected · Tap to sync"
+                        else -> "Optional FTP library · Tap to connect"
+                    }
+
+                    ProviderRow(
+                        iconPainter = rememberVectorPainter(Icons.Rounded.LibraryMusic),
+                        iconTint = MaterialTheme.colorScheme.primary,
+                        title = "LiversProjects Music Library",
+                        subtitle = ftpSubtitle,
+                        shape = providerSegmentItemShape,
+                        isConnected = isFtpConnected,
+                        enabled = !isFtpSyncing,
+                        trailingAction = if (isFtpConnected && !isFtpSyncing) {
+                            {
+                                IconButton(
+                                    onClick = {
+                                        onDisconnectFtp()
+                                        onDismissRequest()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LinkOff,
+                                        contentDescription = "Disconnect LiversProjects Music Library",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else null,
+                        onClick = {
+                            onConnectOrSyncFtp()
+                            onDismissRequest()
+                        }
+                    )
                 }
             }
         }
@@ -145,6 +191,7 @@ private fun ProviderRow(
     shape: RoundedCornerShape,
     isConnected: Boolean = false,
     enabled: Boolean = true,
+    trailingAction: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     val containerColor = when {
@@ -223,18 +270,24 @@ private fun ProviderRow(
                 }
             },
             trailingContent = {
-                Surface(
-                    shape = CircleShape,
-                    color = arrowContainerColor
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .padding(horizontal = 6.dp, vertical = 6.dp)
-                            .size(26.dp),
-                        tint = arrowTint
-                    )
+                    trailingAction?.invoke()
+                    Surface(
+                        shape = CircleShape,
+                        color = arrowContainerColor
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                                .size(26.dp),
+                            tint = arrowTint
+                        )
+                    }
                 }
             }
         )

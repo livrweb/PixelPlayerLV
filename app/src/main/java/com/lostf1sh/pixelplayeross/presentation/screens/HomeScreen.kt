@@ -6,6 +6,7 @@ import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafely
 import com.lostf1sh.pixelplayeross.presentation.navigation.navigateSafelyReplacing
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -807,9 +808,18 @@ fun HomeScreen(
             BetaInfoBottomSheet()
         }
     }
+    val ftpStatusMessage by streamingLoginViewModel.ftpStatusMessage.collectAsStateWithLifecycle()
+    LaunchedEffect(ftpStatusMessage) {
+        val message = ftpStatusMessage ?: return@LaunchedEffect
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        streamingLoginViewModel.clearFtpStatusMessage()
+    }
     if (showStreamingProviderSheet) {
         val isNavidromeLoggedIn by streamingLoginViewModel.isNavidromeLoggedIn.collectAsStateWithLifecycle()
         val isJellyfinLoggedIn by streamingLoginViewModel.isJellyfinLoggedIn.collectAsStateWithLifecycle()
+        val isFtpConnected by streamingLoginViewModel.isFtpConnected.collectAsStateWithLifecycle()
+        val isFtpSyncing by streamingLoginViewModel.isFtpSyncing.collectAsStateWithLifecycle()
+        val ftpSyncedSongCount by streamingLoginViewModel.ftpSyncedSongCount.collectAsStateWithLifecycle()
         StreamingProviderSheet(
             onDismissRequest = { showStreamingProviderSheet = false },
             isNavidromeLoggedIn = isNavidromeLoggedIn,
@@ -819,7 +829,12 @@ fun HomeScreen(
             isJellyfinLoggedIn = isJellyfinLoggedIn,
             onNavigateToJellyfinDashboard = {
                 navController.navigateSafely(Screen.JellyfinDashboard.route)
-            }
+            },
+            isFtpConnected = isFtpConnected,
+            isFtpSyncing = isFtpSyncing,
+            ftpSyncedSongCount = ftpSyncedSongCount,
+            onConnectOrSyncFtp = { streamingLoginViewModel.connectOrSyncFtpLibrary() },
+            onDisconnectFtp = { streamingLoginViewModel.disconnectFtpLibrary() }
         )
     }
     songForOptions?.let { (song, queueSongs, queueName, playFromLibrary) ->
